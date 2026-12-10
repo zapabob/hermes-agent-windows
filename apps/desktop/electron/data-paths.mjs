@@ -9,13 +9,35 @@
 
 import path from 'node:path'
 
+// Single-letter shell drive spellings (/c/…, /mnt/c/…, /cygdrive/c/…) name the
+// same Windows directory as their native `C:\…` spelling. Desktop lifecycle
+// identity is keyed by the resolved HERMES_HOME, so an MSYS/Cygwin/WSL-spelled
+// value must resolve to the same home as the native one. Mirror of the frozen
+// downstream `downstream/platform/windows/paths.py` `_SHELL_DRIVE` translation
+// (drive letter uppercased, tail slashes backslashed, tail-less alias → `X:\`).
+// Non-matching inputs — /home, /tmp, /Users, relative, and already-native
+// paths — are returned unchanged, never rewritten.
+const SHELL_DRIVE_ALIAS = /^\/(?:(?:cygdrive|mnt)\/)?([A-Za-z])(\/.*)?$/
+
+function translateShellDrivePath(value, pathModule) {
+  if (pathModule !== path.win32) {
+    return value
+  }
+  const match = SHELL_DRIVE_ALIAS.exec(String(value))
+  if (!match) {
+    return value
+  }
+  const tail = (match[2] || '').replaceAll('/', '\\')
+  return `${match[1].toUpperCase()}:${tail || '\\'}`
+}
+
 /** A HERMES_HOME rooted inside a `profiles/` directory names the profile's
  * parent (the home), not the profile directory itself. */
 function normalizeHermesHomeRoot(hermesHome, pathModule) {
   if (!hermesHome) {
     return hermesHome
   }
-  const resolved = pathModule.resolve(String(hermesHome))
+  const resolved = pathModule.resolve(String(translateShellDrivePath(hermesHome, pathModule)))
   const parent = pathModule.dirname(resolved)
   if (pathModule.basename(parent).toLowerCase() === 'profiles') {
     return pathModule.dirname(parent)

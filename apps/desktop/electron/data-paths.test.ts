@@ -76,3 +76,68 @@ test('explicit homes and userData retain precedence, and suffixed Windows homes 
     'C:\\custom'
   )
 })
+
+test('Windows drive-alias HERMES_HOME spellings resolve to the native home identity', (): void => {
+  const nativeIdentity: string = path.win32.resolve('C:\\Users\\User\\.hermes')
+
+  for (const alias of ['/c/Users/User/.hermes', '/C/Users/User/.hermes', '/mnt/c/Users/User/.hermes', '/cygdrive/c/Users/User/.hermes']) {
+    const env: NodeJS.ProcessEnv = { HERMES_HOME: alias }
+
+    assert.equal(
+      resolveDesktopHermesHome({ home: 'C:\\Users\\User', env, platform: 'win32', directoryExists: (): boolean => true }),
+      nativeIdentity,
+      `alias ${alias} must name the native home`
+    )
+  }
+
+  // The registry-fed home rides the same identity seam.
+  assert.equal(
+    resolveDesktopHermesHome({
+      home: 'C:\\Users\\User',
+      env: {},
+      platform: 'win32',
+      readWindowsHome: (): string => '/c/Users/User/.hermes'
+    }),
+    nativeIdentity
+  )
+
+  // Translation happens before resolve, so the profiles-parent unwrap keeps
+  // working for alias-spelled profile homes.
+  assert.equal(
+    resolveDesktopHermesHome({ home: 'C:\\Users\\User', env: { HERMES_HOME: '/c/Users/User/hermes/profiles/default' }, platform: 'win32' }),
+    path.win32.resolve('C:\\Users\\User\\hermes')
+  )
+
+  // A tail-less drive alias names the drive root, mirroring the frozen helper.
+  assert.equal(
+    resolveDesktopHermesHome({ home: 'C:\\Users\\User', env: { HERMES_HOME: '/c' }, platform: 'win32' }),
+    'C:\\'
+  )
+})
+
+test('non-drive-alias homes are never rewritten by the Windows translation', (): void => {
+  const nativeIdentity: string = path.win32.resolve('C:\\Users\\User\\.hermes')
+
+  for (const raw of ['/home/User/.hermes', '/tmp/hermes-home', 'C:\\Users\\User\\.hermes', 'relative/home']) {
+    const env: NodeJS.ProcessEnv = { HERMES_HOME: raw }
+    const resolved: string = resolveDesktopHermesHome({ home: 'C:\\Users\\User', env, platform: 'win32', directoryExists: (): boolean => true })
+
+    assert.equal(resolved, path.win32.resolve(raw), `${raw} must stay untouched by the alias translation`)
+  }
+
+  const env: NodeJS.ProcessEnv = { HERMES_HOME: '/home/User/.hermes' }
+  assert.notEqual(
+    resolveDesktopHermesHome({ home: 'C:\\Users\\User', env, platform: 'win32', directoryExists: (): boolean => true }),
+    nativeIdentity,
+    '/home-spelled homes must not adopt the native drive identity'
+  )
+})
+
+test('POSIX drive-alias-looking homes are left untouched', (): void => {
+  const env: NodeJS.ProcessEnv = { HERMES_HOME: '/c/Users/User/.hermes' }
+
+  assert.equal(
+    resolveDesktopHermesHome({ home: '/home/User', env, platform: 'linux' }),
+    '/c/Users/User/.hermes'
+  )
+})
