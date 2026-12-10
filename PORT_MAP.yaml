@@ -43,9 +43,19 @@ units:
     port_source: "FEATURES.yaml vs CARRY.yaml mismatch (frozen tree)"
     contract: "retired watchdog-managed-desktop-backend must not resurrect"
     upstream_owner_candidate: none
-    verdict: HOLD
-    reason: "ledger conflict; no re-verification of running code yet; do not port"
-    status: HOLD
+    verdict: RETIRED
+    reason: >-
+      ledger conflict resolved by code re-verification 2026-12-10: frozen FEATURES.yaml
+      @ e03553f retires watchdog-managed-desktop-backend (replacement:
+      windows-desktop-single-owner-backend; backend.go deleted as tombstone) while
+      CARRY.yaml still carries watchdog-backend-prewarm COMPOSE; the frozen
+      apps/desktop/electron/watchdog-backend.ts is that prewarm consumer (reads the
+      Go-watchdog-owned HermesWatchdog desktop-backend.json manifest under LOCALAPPDATA
+      and token-probes /api/sessions); base v1.0.0 has no scripts/windows Go watchdog
+      and no watchdog*/single-owner*/primary-backend* electron files, so porting would
+      resurrect a retired ownership path whose precondition does not exist at base.
+    status: PASS
+    evidence: "goal-cd03405b 2026-12-10: hermes-freeze-private-20261203/G5_HOLD_EVIDENCE_20261210.json (frozen-tree git show + base ls-tree citations); not porting satisfies the 'old watchdog prewarm must not come back' acceptance condition; watchdog-external survival fence stays an optional downstream product behavior"
 
   - unit: terminal-conpty
     port_source: "CARRY ledger entry windows-conpty-pty-ownership (frozen tree)"
