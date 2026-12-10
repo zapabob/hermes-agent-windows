@@ -20,6 +20,12 @@ const REVIEW_FILE_CAP = 2_000
 const UNTRACKED_LINE_COUNT_CONCURRENCY = 16
 const UNTRACKED_LINE_COUNT_MAX_BYTES = 1024 * 1024
 
+// Bounds for the review pane's history rail (ported from the frozen Windows
+// tree's reviewHistory: NaN/0/negative fall back to the default, larger asks
+// are capped so a renderer bug can't walk the whole history).
+const HISTORY_LIMIT_DEFAULT = 50
+const HISTORY_LIMIT_MAX = 100
+
 // simple-git validates a custom binary path against an ASCII whitelist
 // (`/^([a-z]:)?([a-z0-9/.\_~-]+)$/i`). Everything outside it is "restricted": a
 // space in the default `C:\Program Files\Git\...`, the parentheses in
@@ -554,6 +560,103 @@ async function reviewRevParse(repoPath, ref, gitBin) {
   }
 }
 
+// The history surface is deliberately read-only. Keep the renderer from
+// supplying an arbitrary revision expression: the UI obtains ids from
+// reviewHistory(), and accepting only hexadecimal object ids also prevents a
+// leading dash from ever being interpreted as a git option.
+function isCommitId(value) {
+  return /^[0-9a-f]{7,64}$/i.test(String(value || ''))
+}
+
+function historyLimit(value) {
+  const parsed = Number(value)
+
+  if (!Number.isFinite(parsed)) {
+    return HISTORY_LIMIT_DEFAULT
+  }
+
+  return Math.max(1, Math.min(HISTORY_LIMIT_MAX, Math.trunc(parsed)))
+}
+
+// Use ASCII control separators that cannot occur in normal one-line commit
+// subjects. This avoids locale-sensitive column parsing while keeping author
+// names and messages intact.
+function parseHistory(raw) {
+  return String(raw || '')
+    .split('\x1e')
+    .filter(Boolean)
+    .flatMap(rawRecord => {
+      // Git appends a physical line ending after each format record. Strip only
+      // that separator so the next SHA remains valid without changing commit
+      // subject whitespace.
+      const record = rawRecord.replace(/^[\r\n]+/, '')
+      const [sha, shortSha, parents, author, authoredAt, subject] = record.split('\x1f')
+
+      if (!isCommitId(sha) || !shortSha || !authoredAt) {
+        return []
+      }
+
+      return [
+        {
+          author: author || '',
+          authoredAt,
+          parents: (parents || '').split(' ').filter(isCommitId),
+          sha,
+          shortSha,
+          subject: subject || ''
+        }
+      ]
+    })
+}
+
+// Bounded, locale-safe history for the review pane's history rail. Reads only.
+// A path refusal from resolveRequestedPathForIpc propagates (the renderer toasts
+// the reason); git execution failures degrade to an empty list like the other
+// review reads.
+async function reviewHistory(repoPath, limit, gitBin) {
+  if (gitBin === null) {
+    return []
+  }
+
+  const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review history' })
+
+  try {
+    const raw = await gitFor(cwd, gitBin).raw([
+      'log',
+      `--max-count=${historyLimit(limit)}`,
+      '--date=iso-strict',
+      '--format=%H%x1f%h%x1f%P%x1f%an%x1f%aI%x1f%s%x1e'
+    ])
+
+    return parseHistory(raw)
+  } catch {
+    return []
+  }
+}
+
+// Unified diff of one commit, for the history rail's diff view. Only ids the UI
+// could have obtained from reviewHistory() are executed: a non-hex argument
+// (a branch name, `HEAD`, or an option-looking string) returns '' without ever
+// reaching git, so a renderer-supplied value can never become a revision
+// expression or a git option. Path refusals propagate; git failures degrade.
+async function reviewHistoryDiff(repoPath, sha, gitBin) {
+  if (!isCommitId(sha)) {
+    return ''
+  }
+
+  if (gitBin === null) {
+    return ''
+  }
+
+  const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review history diff' })
+
+  try {
+    return await gitFor(cwd, gitBin).raw(['show', '--format=', '--find-renames', '--find-copies', sha, '--'])
+  } catch {
+    return ''
+  }
+}
+
 // Commit the working tree. Mirrors VS Code: if nothing is staged, stage
 // everything first ("commit all"), then commit. Optionally push afterward,
 // setting upstream on the first push.
@@ -797,6 +900,72 @@ async function reviewPrList(repoPath, ghBin, branches, numbers, gitBin?: string 
   return { ghReady: true, prs }
 }
 
+// A GitHub review-comment / issue-comment URL, as pasted from the browser.
+// Captures owner, repo, PR number, and the comment kind + id. Review threads
+// deep-link as `#discussion_r<id>`; conversation-tab comments as
+// `#issuecomment-<id>`.
+const PR_COMMENT_URL_RE =
+  /^https:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)(?:\/[^#\s]*)?#(discussion_r|issuecomment-)(\d+)$/
+
+function parsePrCommentUrl(url) {
+  const match = PR_COMMENT_URL_RE.exec(String(url || '').trim())
+
+  if (!match) {
+    return null
+  }
+
+  const [, owner, repo, prNumber, kind, id] = match
+
+  return { id, kind: kind === 'discussion_r' ? 'review' : 'issue', owner, prNumber: Number(prNumber), repo }
+}
+
+// Resolve a pasted PR comment URL into the structured context the composer
+// attaches: author, body, and — for review comments — the file, line range,
+// and the diff hunk the comment anchors to. Reads only; any failure (gh
+// missing, unauthenticated, private repo, deleted comment) yields null and the
+// paste falls back to being a plain URL. A path refusal propagates so the
+// renderer sees why the paste couldn't resolve.
+async function reviewFetchPrComment(repoPath, ghBin, url) {
+  const parsed = parsePrCommentUrl(url)
+
+  if (!parsed) {
+    return null
+  }
+
+  const cwd = resolveRequestedPathForIpc(repoPath, { purpose: 'Review comment fetch' })
+
+  const endpoint =
+    parsed.kind === 'review'
+      ? `repos/${parsed.owner}/${parsed.repo}/pulls/comments/${parsed.id}`
+      : `repos/${parsed.owner}/${parsed.repo}/issues/comments/${parsed.id}`
+
+  const res = await runGh(['api', endpoint], cwd, ghBin)
+
+  if (!res.ok) {
+    return null
+  }
+
+  try {
+    const data = JSON.parse(res.stdout)
+
+    return {
+      author: String(data?.user?.login || ''),
+      body: String(data?.body || ''),
+      diffHunk: parsed.kind === 'review' ? String(data?.diff_hunk || '') : '',
+      kind: parsed.kind,
+      // `line` is the comment's anchor in the current diff; null once the code
+      // moved on (outdated comment) — `original_line` still says where it was.
+      line: data?.line ?? data?.original_line ?? null,
+      path: parsed.kind === 'review' ? String(data?.path || '') : '',
+      prNumber: parsed.prNumber,
+      startLine: data?.start_line ?? data?.original_start_line ?? null,
+      url: String(data?.html_url || url)
+    }
+  } catch {
+    return null
+  }
+}
+
 // Create a PR for the current branch (pushing first so gh has a remote ref),
 // letting gh fill title/body from the commits. Returns the new PR url.
 async function reviewCreatePr(repoPath, gitBin, ghBin) {
@@ -938,6 +1107,9 @@ export {
   reviewCommitContext,
   reviewCreatePr,
   reviewDiff,
+  reviewFetchPrComment,
+  reviewHistory,
+  reviewHistoryDiff,
   reviewList,
   reviewPrList,
   reviewPush,

@@ -16,6 +16,9 @@ import {
   reviewCommitContext,
   reviewCreatePr,
   reviewDiff,
+  reviewFetchPrComment,
+  reviewHistory,
+  reviewHistoryDiff,
   reviewList,
   reviewPrList,
   reviewPush,
@@ -397,4 +400,106 @@ test('gitBin=null degrades reads and refuses mutations without spawning git or g
   await assert.rejects(reviewCreatePr(dir, null, 'gh'), /git is not available/)
   assert.equal(mockExecFile.mock.calls.length, 0)
   assert.equal(fs.readFileSync(path.join(dir, 'tracked.txt'), 'utf8'), 'modified\n')
+})
+
+// Ported contract tests for the frozen Windows tree's history rail
+// (zapabob/hermes-agent-windows @ e03553f, git-review-ops.test.ts) adapted to
+// the base conventions: real git fixtures, explicit 'git' binary argument.
+test('reviewHistory returns bounded, newest-first commit metadata', async () => {
+  const dir = makeRepo()
+
+  fs.writeFileSync(path.join(dir, 'history.txt'), 'second\n')
+  execFileSync('git', ['add', 'history.txt'], { cwd: dir })
+  execFileSync('git', ['commit', '-qm', 'add history fixture'], { cwd: dir })
+
+  const commits = await reviewHistory(dir, 2, 'git')
+
+  assert.equal(commits.length, 2)
+  assert.equal(commits[0].subject, 'add history fixture')
+  assert.equal(commits[1].subject, 'initial')
+  assert.match(commits[0].sha, /^[0-9a-f]{40}$/)
+  assert.match(commits[0].shortSha, /^[0-9a-f]{7,}$/)
+  assert.equal(commits[0].parents.length, 1)
+  assert.equal(Boolean(Date.parse(commits[0].authoredAt)), true)
+})
+
+test('reviewHistory caps a large ask and recovers a NaN limit to the default', async () => {
+  const dir = makeRepo()
+
+  assert.equal((await reviewHistory(dir, 500, 'git')).length, 1)
+  assert.equal((await reviewHistory(dir, Number.NaN, 'git')).length, 1)
+})
+
+test('reviewHistoryDiff returns one selected commit and rejects revision expressions', async () => {
+  const dir = makeRepo()
+
+  fs.writeFileSync(path.join(dir, 'history.txt'), 'second\n')
+  execFileSync('git', ['add', 'history.txt'], { cwd: dir })
+  execFileSync('git', ['commit', '-qm', 'add history fixture'], { cwd: dir })
+
+  const [commit] = await reviewHistory(dir, 1, 'git')
+  const diff = await reviewHistoryDiff(dir, commit.sha, 'git')
+
+  assert.match(diff, /\+second/)
+  assert.equal(await reviewHistoryDiff(dir, 'HEAD~1', 'git'), '')
+  assert.equal(await reviewHistoryDiff(dir, '--all', 'git'), '')
+})
+
+// reviewFetchPrComment has no frozen-tree suite coverage; this pins the pasted
+// URL contract: the gh request authority, mapped fields, and null degradation.
+test('reviewFetchPrComment resolves a pasted review-thread URL via gh api and degrades to null', async () => {
+  const dir = makeRepo()
+  const payload = JSON.stringify({
+    user: { login: 'reviewer' },
+    body: 'nit',
+    diff_hunk: '@@ -1 +1 @@',
+    path: 'tracked.txt',
+    line: 1,
+    original_line: 3,
+    html_url: 'https://github.com/o/r/pull/7#discussion_r42'
+  })
+
+  ;(
+    mockExecFile as unknown as {
+      mockImplementation: (
+        impl: (file: string, args: string[], options: object, callback: ExecFileCallback) => void
+      ) => unknown
+    }
+  ).mockImplementation((_bin: string, args: string[], _opts: object, callback: ExecFileCallback) => {
+    assert.equal(args[0], 'api')
+    assert.equal(args[1], 'repos/o/r/pulls/comments/42')
+    callback(null, payload, '')
+  })
+
+  const comment = await reviewFetchPrComment(
+    dir,
+    'gh',
+    'https://github.com/o/r/pull/7/files#discussion_r42'
+  )
+
+  assert.equal(comment?.author, 'reviewer')
+  assert.equal(comment?.body, 'nit')
+  assert.equal(comment?.kind, 'review')
+  assert.equal(comment?.prNumber, 7)
+  assert.equal(comment?.diffHunk, '@@ -1 +1 @@')
+  assert.equal(comment?.path, 'tracked.txt')
+  assert.equal(comment?.line, 1)
+  assert.equal(comment?.startLine, null)
+
+  failGh('gh not authenticated')
+  assert.equal(await reviewFetchPrComment(dir, 'gh', 'https://github.com/o/r/pull/7#issuecomment-9'), null)
+  assert.equal(await reviewFetchPrComment(dir, 'gh', 'not-a-url'), null)
+})
+
+test('the ported history rail reads degrade on gitBin=null without spawning git or gh', async () => {
+  const dir = makeRepo()
+  const sha = 'a'.repeat(40)
+
+  mockExecFile.mockClear()
+
+  assert.deepEqual(await reviewHistory(dir, 2, null), [])
+  assert.equal(await reviewHistoryDiff(dir, sha, null), '')
+  assert.equal(await reviewHistoryDiff(dir, 'HEAD~1', 'git'), '')
+  assert.equal(await reviewFetchPrComment(dir, 'gh', 'not-a-url'), null)
+  assert.equal(mockExecFile.mock.calls.length, 0)
 })

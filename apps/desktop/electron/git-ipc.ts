@@ -81,6 +81,12 @@ export function registerGitIpc({ resolveGitBinary, resolveGhBinary }: GitIpcDeps
   ipcMain.handle('hermes:git:fileDiff', async (_event, repoPath, filePath) =>
     (await loadReviewOps()).fileDiffVsHead(repoPath, filePath, resolveGitBinary())
   )
+  ipcMain.handle('hermes:git:review:history', async (_event, repoPath, limit) =>
+    (await loadReviewOps()).reviewHistory(repoPath, limit, resolveGitBinary())
+  )
+  ipcMain.handle('hermes:git:review:historyDiff', async (_event, repoPath, sha) =>
+    (await loadReviewOps()).reviewHistoryDiff(repoPath, sha, resolveGitBinary())
+  )
   ipcMain.handle('hermes:git:review:stage', async (_event, repoPath, filePath) =>
     (await loadReviewOps()).reviewStage(repoPath, filePath ?? null, resolveGitBinary())
   )
@@ -107,6 +113,9 @@ export function registerGitIpc({ resolveGitBinary, resolveGhBinary }: GitIpcDeps
   )
   ipcMain.handle('hermes:git:review:prList', async (_event, repoPath, branches, numbers) =>
     (await loadReviewOps()).reviewPrList(repoPath, resolveGhBinary(), branches, numbers, resolveGitBinary())
+  )
+  ipcMain.handle('hermes:git:review:fetchPrComment', async (_event, repoPath, url) =>
+    (await loadReviewOps()).reviewFetchPrComment(repoPath, resolveGhBinary(), url)
   )
   ipcMain.handle('hermes:git:review:createPr', async (_event, repoPath) =>
     (await loadReviewOps()).reviewCreatePr(repoPath, resolveGitBinary(), resolveGhBinary())
