@@ -114,7 +114,10 @@ rows:
     classification: optional
     operator_consent: opt-out via config updates.check=false (passive mode); default enabled
     replacement: operator sets updates.check=false, or runs hermes update explicitly
-    test_evidence: static inspection (lines cited); live startup egress observation assigned to G5 CLI e2e
+    test_evidence: static inspection (lines cited); live startup egress observation completed
+      2026-12-10 (private LOGS/G5_CLI_EGRESS_LIVE_SUMMARY_EBDA994B_20261210.json: opt-out
+      scenarios t1-B/t2-B show 0 non-loopback connects and 0 remoteish spawns; the only
+      non-loopback egress observed is the declared, opt-out-able api.github.com update check)
 
   - id: plugin-capability-consent
     source_path: hermes_cli/plugins_cmd.py (776-823); hermes_cli/plugins_cmd_capabilities.py (54)
@@ -202,9 +205,11 @@ resolved_findings:
 
 open_questions:
   - desktop-update-channels call paths (Windows appinstaller/store/verify) - G5 desktop unit
-  - live CLI-startup egress observation (banner prefetch + any startup threads) assigned to G5 CLI e2e
-    (the agent-construction-level socket observation in test_local_core_without_vendor_credentials
-    is the pytest-scoped counterpart; banner prefetch is suppressed under pytest)
+  - live CLI-startup egress observation - COMPLETED 2026-12-10 (banner prefetch + startup
+    threads observed live; summary in private LOGS/G5_CLI_EGRESS_LIVE_SUMMARY_EBDA994B_20261210.json:
+    undeclared egress = 0 in all four scenarios; see the resolved test_evidence above for the
+    per-scenario counts). The agent-construction-level socket observation in
+    test_local_core_without_vendor_credentials remains the pytest-scoped counterpart.
 
 observed_evidence:
   - "2026-12-10 base observation (gate stashed, plain 2e0157dd930):
