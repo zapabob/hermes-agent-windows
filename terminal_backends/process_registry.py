@@ -199,6 +199,14 @@ class ProcessSession:
     _reader_finish_requested: threading.Event = field(default_factory=threading.Event, repr=False)
     _reader_selectable: bool = field(default=False, repr=False)
     _pty: Any = field(default=None, repr=False)  # ptyprocess handle (use_pty=True)
+    # Windows ConPTY drops keystrokes written before the console client attaches; the attach
+    # gate (ProcessRegistry._await_console_attach) waits for the output stamp below to go quiet,
+    # once per session. A single output chunk is not the attach signal (ConPTY emits buffer-init
+    # output before any client, and a wrapped command chains a second client later).
+    _console_gate_spent: bool = field(default=False, repr=False)
+    # Monotonic stamp of the last ingested output chunk; creation-anchored so a session with no
+    # output at all still settles a bounded time after spawn.
+    _last_output_at: float = field(default_factory=time.monotonic, repr=False)
     _owned_pgid: Optional[int] = field(default=None, repr=False)  # see ProcessOwnershipMixin
 
     def __post_init__(self):
@@ -1106,6 +1114,7 @@ class ProcessRegistry(ProcessTerminationMixin, ProcessCheckpointMixin, ProcessOu
     def _ingest_output(self, session: ProcessSession, text: str, *, unless_exited: bool = False) -> None:
         """Buffer a freshly-read chunk, then scan watch patterns and stream it live.
         ``unless_exited`` drops the chunk once the session has exited (atomically with a kill)."""
+        session._last_output_at = time.monotonic()  # the attach gate's quiet-settle anchor
         if not unless_exited:
             session.append_output(text)
         elif not session.append_output_if_running(text):
@@ -1871,6 +1880,8 @@ class ProcessRegistry(ProcessTerminationMixin, ProcessCheckpointMixin, ProcessOu
             return _not_found(session_id)
         if session.exited:
             return {"status": "already_exited", "error": already_exited_error(session)}
+        if session._pty and _IS_WINDOWS:
+            self._await_console_attach(session)  # first op only; see the session field comment
         try:
             if session._pty:
                 pty_op(session._pty)
@@ -1881,6 +1892,40 @@ class ProcessRegistry(ProcessTerminationMixin, ProcessCheckpointMixin, ProcessOu
             return ok
         except Exception as e:
             return {"status": "error", "error": str(e)}
+
+    # Input written before the console client attaches is dropped with write() still reporting
+    # success (observed 2026-12-10: a spawn + immediate submit lost the line and its echo
+    # entirely). One output chunk is not the ready signal: ConPTY buffer-init output arrives
+    # before any client (~0.4s), and the registry path's bash -lic wrapper chains a second
+    # client (bash prompt ~1.4s, child python attach ~2.5s) — a 2.0s sleep from the first chunk
+    # landed ~0.1s before the child attached and the line was still dropped. So the gate anchors
+    # on the LAST output chunk instead: once output has been quiet for the settle window, no
+    # attach burst is still painting output.
+    _CONSOLE_ATTACH_QUIET_SECONDS = 2.0
+    _CONSOLE_ATTACH_TOTAL_SECONDS = 6.0  # absolute cap on the whole gate: send anyway after it
+    _CONSOLE_ATTACH_POLL_SECONDS = 0.05
+
+    @staticmethod
+    def _await_console_attach(session: ProcessSession) -> None:
+        """Windows ConPTY: the first stdin op after a spawn waits for output to have been quiet
+        for ``_CONSOLE_ATTACH_QUIET_SECONDS`` (bounded, once per session) so keystrokes are not
+        written into the pre-attach window where ConPTY drops them; see the constant comment.
+        A session whose output stopped long ago passes immediately; a session with no output at
+        all settles on its creation-anchored stamp."""
+        if session._console_gate_spent:
+            return
+        session._console_gate_spent = True  # claim the single wait even if it times out
+        deadline = time.monotonic() + ProcessRegistry._CONSOLE_ATTACH_TOTAL_SECONDS
+        while True:
+            now = time.monotonic()
+            if now - session._last_output_at >= ProcessRegistry._CONSOLE_ATTACH_QUIET_SECONDS:
+                return
+            if now >= deadline:
+                logger.debug(
+                    "console attach settle unclosed after %.1fs; sending stdin anyway (session %s)",
+                    ProcessRegistry._CONSOLE_ATTACH_TOTAL_SECONDS, session.id)
+                return
+            time.sleep(ProcessRegistry._CONSOLE_ATTACH_POLL_SECONDS)
 
     def write_stdin(self, session_id: str, data: str) -> dict:
         """Send raw data to a running process's stdin (no newline appended)."""

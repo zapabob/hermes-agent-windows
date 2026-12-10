@@ -891,6 +891,8 @@ class TestSpawnEnvSanitization:
             "PATH": "/usr/bin:/bin",
             "HOME": "/home/user",
             "USER": "tester",
+            "USERPROFILE": "/home/user",  # Windows home: env assembly resolves the default Hermes home
+            "LOCALAPPDATA": "/home/user/AppData/Local",
             "TELEGRAM_BOT_TOKEN": "bot-secret",
             "FIRECRAWL_API_KEY": "fc-secret",
         }, clear=True), \
@@ -1043,6 +1045,8 @@ class TestSpawnRewriteCompoundBackground:
         # The command passed to Popen should be the REWRITTEN version
         assert "&& { node server.js &>/tmp/srv.log & }" in shell_cmd[2]
 
+    @pytest.mark.skipif(sys.platform == "win32",
+                        reason="Windows routes PTY spawns through the ConPTY bridge, not the ptyprocess seam")
     def test_pty_path_uses_rewritten_command(self, registry):
         """PTY spawn path must also use the rewritten command (issue #68915)."""
         mock_pty_proc = MagicMock()
@@ -1189,6 +1193,7 @@ class TestKillProcess:
         assert result["status"] == "already_exited"
 
 
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX psutil kill seam; Windows terminates via taskkill")
     def test_kill_detached_session_uses_host_pid(self, registry):
         s = _make_session(sid="proc_detached", command="sleep 999")
         s.pid = 424242
@@ -1470,6 +1475,7 @@ class TestTerminateHostPidWindows:
 class TestTerminateHostPidPosix:
     """POSIX branch gives a managed parent its shutdown window first."""
 
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX signal ordering; Windows uses taskkill")
     def test_posix_terminates_parent_before_snapshot_descendants(self, monkeypatch):
         from terminal_backends import process_registry as pr
         import psutil
@@ -1547,6 +1553,7 @@ class TestTerminateHostPidPosix:
                 parent.kill()
             parent.wait()
 
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX psutil kill seam; Windows terminates via taskkill")
     def test_posix_oserror_falls_back_to_os_kill(self, monkeypatch):
         from terminal_backends import process_registry as pr
         import psutil

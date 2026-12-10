@@ -11,6 +11,7 @@ is plain data and is never doubled.
 import importlib.util
 import sys
 import threading
+import time
 import weakref
 from dataclasses import dataclass, field
 
@@ -232,13 +233,41 @@ _EDITS = {
 def send_pty_eof(pty) -> None:
     """End the reader's input with as many EOFs as the edit buffer needs: a pending literal-next
     takes the first one as data, a non-empty line takes one to be handed over, and one more then
-    reports end of input."""
+    reports end of input. A ConPTY handle gets the Windows EOF keystroke instead: Ctrl-D is plain
+    data to a Windows console reader, whose EOF character is Ctrl-Z submitted as a line."""
     state = _input(pty)
     with state.lock:
-        for _ in range(_eofs_needed(state, pty)):
-            pty.sendeof()
+        if type(pty).__module__.startswith("winpty"):
+            _send_conpty_eof(pty)
+        else:
+            for _ in range(_eofs_needed(state, pty)):
+                pty.sendeof()
         if state.line is not None:
             state.line, state.lnext = bytearray(), False  # the EOFs handed everything over
+
+
+# ConPTY has no closeable master side (POSIX ``sendeof`` closes the read), so EOF is the
+# Ctrl-Z-as-a-line keystroke, and it is only eaten by a cooked reader that has attached to the
+# console. Input written before that attach is dropped outright (no echo, no delivery — observed
+# on the registry path 2026-12-10), so the keystroke is re-sent on a short leash until the reader
+# proves it consumed one (a canonical reader exits on the first delivered EOF) or the leash ends.
+_CONPTY_EOF_ATTEMPTS = 4
+_CONPTY_EOF_GRACE_SECONDS = 0.35
+
+
+def _send_conpty_eof(pty) -> None:
+    for attempt in range(_CONPTY_EOF_ATTEMPTS):
+        try:
+            pty.write("\x1a\r\n")  # Ctrl-Z, then the line submit so the ConPTY reader sees EOF
+        except EOFError:
+            return  # the pty closed: a canonical reader already consumed the EOF and exited
+        try:
+            alive = pty.isalive()
+        except Exception:  # an unreadable handle still got the keystroke
+            return
+        if not alive or attempt == _CONPTY_EOF_ATTEMPTS - 1:
+            return
+        time.sleep(_CONPTY_EOF_GRACE_SECONDS)
 
 
 def _eofs_needed(state: _PtyInput, pty) -> int:
