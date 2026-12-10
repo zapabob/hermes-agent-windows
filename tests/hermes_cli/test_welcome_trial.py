@@ -6,7 +6,7 @@ import contextlib
 import pytest
 
 from hermes_cli import anon_auth, install_state, welcome_trial
-from tests.hermes_cli.anon_portal import as_local_desktop_backend, claimed_trial, install_portal, off_local_desktop
+from tests.hermes_cli.anon_portal import as_local_desktop_backend, claimed_trial, install_portal, off_local_desktop, record_consent
 
 
 @pytest.fixture
@@ -28,6 +28,7 @@ def test_the_claim_is_stamped_by_the_mint_write_itself(portal, monkeypatch):
     def lost_second_write(_flag):
         raise OSError("disk full")
     monkeypatch.setattr(anon_auth, "set_guest_flag", lost_second_write)
+    record_consent(monkeypatch)  # the claim itself is consented work; only the marker write fails
     as_local_desktop_backend(monkeypatch)
 
     with contextlib.suppress(OSError):
@@ -259,6 +260,7 @@ def test_a_missed_first_launch_stays_due_and_keeps_the_trial(portal, monkeypatch
     from hermes_constants import get_hermes_home
 
     as_local_desktop_backend(monkeypatch)
+    record_consent(monkeypatch)       # the trial stays claimable: the consent gate passes
     _relaunch()                                         # first boot; the app never opened onboarding
     _chat(get_hermes_home() / "state.db", "anthropic/claude")   # then the user chatted
     install_state.probe.cache_clear()
@@ -272,6 +274,7 @@ def test_a_missed_first_launch_stays_due_and_keeps_the_trial(portal, monkeypatch
 
 def test_a_claim_cut_off_before_its_marker_write_never_claims_twice(portal, monkeypatch):
     as_local_desktop_backend(monkeypatch)
+    record_consent(monkeypatch)                         # the claim itself is consented work
     _relaunch()                                         # first boot: due, the trial reserved
     mark = install_state.mark_machine_used
 
@@ -297,6 +300,7 @@ def test_two_installs_claiming_at_once_mint_one_trial(portal, monkeypatch, tmp_p
     from hermes_constants import get_hermes_home, reset_hermes_home_override, set_hermes_home_override
 
     as_local_desktop_backend(monkeypatch)
+    record_consent(monkeypatch)  # both installs read the same root consent file
     _relaunch()                                          # the trial is reserved for this OS user
     monkeypatch.setattr(auth_nous, "_nous_shared_auth_dir", lambda: get_hermes_home() / "shared-nous")
     canary_root = tmp_path / "hermes-canary"
@@ -332,6 +336,7 @@ def test_one_due_answer_walks_the_provider_ladder_once(portal, monkeypatch):
     from hermes_cli import auth
 
     as_local_desktop_backend(monkeypatch)
+    record_consent(monkeypatch)  # fresh-install availability includes the operator's consent
     real, calls = auth.resolve_provider, []
     monkeypatch.setattr(auth, "resolve_provider", lambda *a, **kw: (calls.append(kw), real(*a, **kw))[1])
 

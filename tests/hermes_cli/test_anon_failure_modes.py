@@ -15,7 +15,7 @@ import pytest
 from hermes_cli import anon_auth, anon_sign_in, free_tier_bootstrap
 from hermes_cli.auth import _load_auth_store
 
-from tests.hermes_cli.anon_portal import PORTAL, WELCOME, as_local_desktop_backend, claimed_trial, install_portal
+from tests.hermes_cli.anon_portal import PORTAL, WELCOME, as_local_desktop_backend, claimed_trial, install_portal, record_consent
 
 
 @pytest.fixture
@@ -176,6 +176,7 @@ class TestMintCooldown:
 def _failed_claim(nas, monkeypatch) -> anon_auth.AuthError:
     """The desktop's welcome-trial claim, refused by the service (boot itself never mints)."""
     from hermes_cli import welcome_trial
+    record_consent(monkeypatch)  # the claim is consented work; the service is what refuses it
     as_local_desktop_backend(monkeypatch)
     with pytest.raises(anon_auth.AuthError) as exc:
         welcome_trial.claim_desktop_free_tier()

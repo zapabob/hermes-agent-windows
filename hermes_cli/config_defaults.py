@@ -2267,6 +2267,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # Desktop first run, root profile only (onboarding_run.py): None = fresh install; true = next launch; false = done
         "run": None,
         "step": None,  # preferences | model after explicit guide start; None preserves remote eligibility
+        # Operator consent for the desktop surface to mint the anonymous account (welcome_trial.py):
+        # None = not consented (no vendor account is minted on boot); false = refused; true = consented.
+        "welcome_trial": None,
     },
     # Privacy-safe aggregate metrics in this profile's local telemetry dir. Collection (`enabled`)
     # and upload to Nous (`send`) are separate keys that every consent surface sets together; see

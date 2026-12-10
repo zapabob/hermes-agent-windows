@@ -162,11 +162,27 @@ def off_local_desktop(monkeypatch) -> None:
     monkeypatch.setattr(process_identity, "_SERVING_LOCAL_DESKTOP", ContextVar("serving_local_desktop_test", default=False))
 
 
+def record_consent(monkeypatch, *, refuse: bool = False) -> None:
+    """Record the operator's ``onboarding.welcome_trial`` decision in this home's root ``config.yaml``
+    (the same file ``onboarding.run`` lives in, written the same round-trip way): ``true`` consents to
+    the desktop's welcome-trial mint, ``false`` records an explicit refusal."""
+    from hermes_constants import get_default_hermes_root
+    from hermes_cli import config as config_mod
+
+    path = get_default_hermes_root() / "config.yaml"
+    with config_mod._CONFIG_LOCK:
+        config = config_mod.read_user_config_raw(path)
+        config_mod._ensure_dict(config, "onboarding")["welcome_trial"] = not refuse
+        config_mod.atomic_config_write(path, config)
+
+
 def claimed_trial(monkeypatch) -> dict:
     """A guest that claimed the welcome trial, read on the desktop's local backend: the state every
-    free-model surface needs. Mints through the fake portal installed by ``install_portal``."""
+    free-model surface needs. Mints through the fake portal installed by ``install_portal``; the
+    operator's consent is recorded first, because a boot no longer mints on its own."""
     from hermes_cli import welcome_trial
 
+    record_consent(monkeypatch)
     as_local_desktop_backend(monkeypatch)
     state = welcome_trial.claim_desktop_free_tier()
     assert state is not None, welcome_trial.claim_blocker()

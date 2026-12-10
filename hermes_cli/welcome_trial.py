@@ -3,7 +3,9 @@
 Two surfaces may claim it: the backend the desktop spawned on this machine, and first-run ``hermes
 setup`` when a person answers it in a real terminal (``_CLAIM_SURFACES``; never a container, CI, a
 piped or spawned run). Either way only when this OS user has never used Hermes here (``install_state``)
-and with no provider and no Nous identity yet. The claim
+and with no provider and no Nous identity yet. The desktop surface additionally needs the operator's
+recorded consent (``onboarding.welcome_trial: true`` in the root profile's ``config.yaml``): a boot
+never mints a vendor account on its own — the vendor-neutral default is no consent. The claim
 mints a guest stamped with ``WELCOME_CLAIM_FLAG`` in the mint's own write and writes the OS user's
 marker, so the trial is never claimed twice for that user. Another OS account on the same computer is
 a separate first install. A claim that is lost later (the guest is reaped, ``auth.json`` is
@@ -71,6 +73,29 @@ def _person_at_cli_setup() -> bool:
             and not is_container() and not os.environ.get("CI"))
 
 
+def _desktop_consent_recorded() -> bool:
+    """The operator's ``onboarding.welcome_trial`` in the root profile's ``config.yaml`` (the same
+    file ``onboarding.run`` lives in, so every profile's backend reads one decision). Unset means no
+    consent — the vendor-neutral default; ``false`` is an explicit refusal; ``true`` is the opt-in."""
+    try:
+        from hermes_cli.config_effective import load_user_config_effective
+        from hermes_constants import get_default_hermes_root
+
+        section = load_user_config_effective(get_default_hermes_root() / "config.yaml").get("onboarding")
+    except Exception:  # config unreadable: no recorded consent rather than mint
+        logger.debug("welcome trial: config unreadable, treating onboarding.welcome_trial as unset",
+                     exc_info=True)
+        return False
+    value = section.get("welcome_trial") if isinstance(section, dict) else None
+    return value is True
+
+
+def _desktop_consent_missing(ask: _Ask) -> bool:
+    """The desktop surface mints on boot, so the operator's recorded consent must come first; the
+    ``cli_setup`` surface is itself the person's "Free, start now" answer and carries its own."""
+    return ask.surface == "desktop" and not _desktop_consent_recorded()
+
+
 # Where a claim may come from: the desktop's local backend, or a person at CLI setup on this machine.
 _CLAIM_SURFACES: dict[str, tuple[str, Callable[[], bool]]] = {
     "desktop": ("not the desktop's local backend", lambda: anon_auth.on_local_desktop_backend()),
@@ -89,7 +114,7 @@ def _surface_blocked(ask: _Ask) -> bool:
     return not _CLAIM_SURFACES[ask.surface][1]()
 
 
-# Cheapest first; the last one reads the disk. Each is a reason the trial cannot be claimed.
+# Cheapest first; the two disk readers last. Each is a reason the trial cannot be claimed.
 _CLAIM_BLOCKERS: tuple[tuple[str, Callable[[_Ask], bool]], ...] = (
     ("surface", _surface_blocked),
     ("guests are switched off", lambda _ask: not anon_auth.guest_allowed()),
@@ -97,6 +122,7 @@ _CLAIM_BLOCKERS: tuple[tuple[str, Callable[[_Ask], bool]], ...] = (
     ("a provider is configured",
      lambda ask: provider_configured() if ask.configured is None else ask.configured),
     ("Hermes was used on this machine", lambda ask: _machine_is_used(ask.assume_fresh)),
+    ("no operator consent recorded", _desktop_consent_missing),
 )
 
 
@@ -105,7 +131,8 @@ def claim_blocker(*, assume_fresh: bool = False, configured: Optional[bool] = No
     """Why the trial cannot be claimed here, or None when it can. *assume_fresh* is the unpackaged
     desktop's ``--fresh-install`` switch: it skips only the machine check. *configured* is a
     ``provider_configured()`` answer the caller already has, so the ladder is not walked twice.
-    *surface* names who asks (``_CLAIM_SURFACES``); every other check is the same for both."""
+    *surface* names who asks (``_CLAIM_SURFACES``); every check is the same for both except the
+    desktop-only operator-consent gate."""
     ask = _Ask(assume_fresh, configured, surface)
     reason = next((reason for reason, blocks in _CLAIM_BLOCKERS if blocks(ask)), None)
     return _CLAIM_SURFACES[surface][0] if reason == "surface" else reason
