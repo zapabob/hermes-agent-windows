@@ -204,6 +204,10 @@ class ProcessSession:
     # once per session. A single output chunk is not the attach signal (ConPTY emits buffer-init
     # output before any client, and a wrapped command chains a second client later).
     _console_gate_spent: bool = field(default=False, repr=False)
+    # Windows ConPTY: the last submitted line ("text\r\n") whose delivery the output stream
+    # has not proven (no echo of its text yet). close_stdin restores it before the EOF
+    # keystroke; see ProcessRegistry._conpty_close_stdin. Empty when nothing is pending.
+    _conpty_pending_line: str = field(default="", repr=False)
     # Monotonic stamp of the last ingested output chunk; creation-anchored so a session with no
     # output at all still settles a bounded time after spawn.
     _last_output_at: float = field(default_factory=time.monotonic, repr=False)
@@ -776,6 +780,14 @@ class ProcessRegistry(ProcessTerminationMixin, ProcessCheckpointMixin, ProcessOu
         session.host_start_time = self._safe_host_start_time(session.pid)
         session._pty = pty_proc
         self._track_started(session, self._pty_reader_loop, f"proc-pty-reader-{session.id}")
+        # The attach gate's quiet stamp anchors HERE, at spawn completion, not at session
+        # construction: a slow PtyProcess.spawn (conhost init ~2s) leaves a construction-
+        # anchored stamp already stale, so the gate passed on its first check and the agent's
+        # first submit landed in the pre-attach drop window (observed 2026-12-10 isolation
+        # probe run 1: gate_s≈0, submitted line dropped). Output ingested after this point
+        # re-stamps later anyway (_ingest_output), so the no-output-yet session still settles
+        # a bounded time after spawn.
+        session._last_output_at = time.monotonic()
         return session
 
     def spawn_local(
@@ -1910,8 +1922,10 @@ class ProcessRegistry(ProcessTerminationMixin, ProcessCheckpointMixin, ProcessOu
         """Windows ConPTY: the first stdin op after a spawn waits for output to have been quiet
         for ``_CONSOLE_ATTACH_QUIET_SECONDS`` (bounded, once per session) so keystrokes are not
         written into the pre-attach window where ConPTY drops them; see the constant comment.
-        A session whose output stopped long ago passes immediately; a session with no output at
-        all settles on its creation-anchored stamp."""
+        The stamp anchors at spawn completion (see _spawn_local_pty), so a session with no
+        output at all still settles a bounded time after spawn. Output quiet is only a proxy —
+        it does not prove the child's console reader attached — so the close path does not rely
+        on the gate for correctness: _conpty_close_stdin proves each line's delivery instead."""
         if session._console_gate_spent:
             return
         session._console_gate_spent = True  # claim the single wait even if it times out
@@ -1929,10 +1943,16 @@ class ProcessRegistry(ProcessTerminationMixin, ProcessCheckpointMixin, ProcessOu
 
     def write_stdin(self, session_id: str, data: str) -> dict:
         """Send raw data to a running process's stdin (no newline appended)."""
+        session = self.get(session_id)
 
         def via_pty(pty):
             if _IS_WINDOWS:  # pywinpty expects str; ptyprocess (POSIX) expects bytes
-                pty.write(data.decode("utf-8") if isinstance(data, bytes) else str(data))
+                text = data.decode("utf-8") if isinstance(data, bytes) else str(data)
+                pty.write(text)
+                # A submitted line is the restore unit for the ConPTY close (see
+                # _conpty_close_stdin); a raw partial write is not a line, not tracked.
+                if text.endswith("\r\n"):
+                    session._conpty_pending_line = text[:-2]
             else:  # surrogateescape: a PTY is a byte stream, so round-trip the original bytes
                 write_pty(pty, data.encode("utf-8", "surrogateescape") if isinstance(data, str) else data)
 
@@ -1971,8 +1991,89 @@ class ProcessRegistry(ProcessTerminationMixin, ProcessCheckpointMixin, ProcessOu
         """Close a running process's stdin / send EOF without killing the process."""
         session = self.get(session_id)
         msg = "EOF sent" if session is not None and session._pty else "stdin closed"
+        if _IS_WINDOWS and session is not None and session._pty:
+            # ConPTY close is proof-driven (see _conpty_close_stdin): send_pty_eof's blind
+            # isalive leash can neither restore a line dropped in the pre-attach window nor
+            # outwait a late attach (both observed 2026-12-10 on the registry path).
+            return self._stdin_op(
+                session_id, lambda pty: self._conpty_close_stdin(session, pty),
+                lambda stdin: stdin.close(), {"status": "ok", "message": msg})
         return self._stdin_op(
             session_id, send_pty_eof, lambda stdin: stdin.close(), {"status": "ok", "message": msg})
+
+    # ConPTY close proof leashes. The cycle grace is the old blind leash's step; the total
+    # leash is the attach gate's own absolute cap — a close still lacking proof after the
+    # gate's whole window has nothing better to wait for. Proof is exit (a canonical reader
+    # ends input on the first delivered EOF) or the echo the cooked console paints for a
+    # line it received; observed 2026-12-10 as literal "^Z" and the submitted text.
+    _CONPTY_CLOSE_CYCLE_SECONDS = 0.35
+    _CONPTY_CLOSE_TOTAL_SECONDS = 6.0
+    _CONPTY_CLOSE_EXIT_GRACE_SECONDS = 0.5
+    _CONPTY_CLOSE_POLL_SECONDS = 0.02
+
+    @staticmethod
+    def _conpty_output_has(session: ProcessSession, marker: str) -> bool:
+        """Whether the session's rolling output already shows ``marker`` — the cooked console's
+        echo of a delivered line, or the child printing what it read. Pre-attach writes are
+        dropped outright (no echo, no delivery — observed 2026-12-10), so absence is the
+        drop signal and presence cannot occur without delivery."""
+        with session._lock:
+            return marker in session.output_buffer
+
+    def _conpty_close_stdin(self, session: ProcessSession, pty) -> None:
+        """Windows ConPTY close_stdin with delivery proof, replacing the blind isalive leash.
+
+        Each cycle restores the pending submitted line whose delivery the output stream never
+        showed (pre-attach writes are dropped, so an unechoed line cannot be duplicated by the
+        restore), then writes the Ctrl-Z EOF line, and watches up to one cycle for proof: the
+        process exiting, or the "^Z" echo appearing. With proof the EOF was delivered and a
+        canonical reader exits promptly (short exit grace); without proof the cycle repeats
+        until the total leash ends — pre-attach retries that ConPTY drops cost nothing, and
+        one post-attach cycle delivers both lines. A line the child already consumed shows in
+        the output stream and is not re-sent. Residual: a cooked reader with echo disabled
+        (or a raw reader hiding its input) never proves either line, so the restore may
+        duplicate it — bounded by the leash, and the same input the agent already sent."""
+        deadline = time.monotonic() + self._CONPTY_CLOSE_TOTAL_SECONDS
+        while True:
+            pending = session._conpty_pending_line
+            if pending and not self._conpty_output_has(session, pending):
+                try:
+                    pty.write(pending + "\r\n")  # restore the dropped submitted line
+                except EOFError:
+                    return  # the pty closed: a canonical reader already consumed the EOF
+            try:
+                pty.write("\x1a\r\n")  # Ctrl-Z, then the line submit so the ConPTY reader sees EOF
+            except EOFError:
+                return
+            proved = False
+            cycle_end = time.monotonic() + self._CONPTY_CLOSE_CYCLE_SECONDS
+            while True:
+                if self._conpty_output_has(session, "^Z"):
+                    proved = True  # the console painted the EOF line's echo: it was received
+                    break
+                try:
+                    if not pty.isalive():
+                        proved = True  # the child exited on our writes: the EOF was delivered
+                        break
+                except Exception:  # an unreadable handle still got the keystroke
+                    proved = True
+                    break
+                if time.monotonic() >= cycle_end:
+                    break
+                time.sleep(self._CONPTY_CLOSE_POLL_SECONDS)
+            if proved:
+                break
+            if time.monotonic() >= deadline:
+                return  # no proof within the leash; the agent can still observe and act
+        # The EOF was delivered: a canonical reader ends input and exits promptly.
+        grace_end = time.monotonic() + self._CONPTY_CLOSE_EXIT_GRACE_SECONDS
+        while time.monotonic() < grace_end:
+            try:
+                if not pty.isalive():
+                    return
+            except Exception:
+                return
+            time.sleep(self._CONPTY_CLOSE_POLL_SECONDS)
 
     def count_running(self) -> int:
         """O(1) running count for status-bar polling; dict ``len()`` is atomic, no lock."""
