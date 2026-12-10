@@ -1485,6 +1485,20 @@ def cmd_chat(args):
 
     _warn_retired_xai_models()
 
+    # Local llama.cpp fallback tier (Windows product, opt-in): best-effort
+    # pre-start ensure, mirroring the frozen seam (zapabob/hermes-agent-windows
+    # hermes_cli/main.py:3328-3335 @ e03553f99955bdd6539cff0ffd93c4b2e1919dd1,
+    # G5 PORT_MAP unit local-llm, verdict COMPOSE). Never a core startup
+    # requirement: without an explicit llama/secretary autostart config this is
+    # a no-op, with local_runtime.enabled it defers to the managed supervisor,
+    # and every failure path warns and returns False instead of raising.
+    try:
+        from hermes_cli.llama_fallback_runtime import ensure_llama_fallback_server
+
+        ensure_llama_fallback_server(quiet=False)
+    except Exception:
+        pass
+
     # The TUI owns its first-run state: it renders "Setup Required" with in-place /setup.
     # The classic prompt only fronts the classic CLI.
     provider_configured = _has_any_provider_configured()
