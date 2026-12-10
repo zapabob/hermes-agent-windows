@@ -36,8 +36,33 @@ units:
     contract: "Electron is the only Desktop backend owner"
     upstream_owner_candidate: "apps/desktop (no file named *single-owner* found at base by filename search 2026-12-10; owner must be mapped by reading the desktop lifecycle code, not by name)"
     verdict: PORT
-    reason: "product requirement; must be re-proven against base desktop code"
-    status: NOT_RUN
+    reason: >-
+      resolved 2026-12-10 by code re-verification: base v1.0.0 desktop lifecycle
+      (primary-backend-startup, backend-connection-state, backend-dial-claim,
+      backend-start-cancellation) is a superset that already satisfies the frozen
+      single-owner contracts 7.1-7.4 (no prewarmed adoption, generation race,
+      reconnect coalescing, exactly-one replacement) and startup cancellation — the
+      one real delta against the frozen tree was the MSYS drive-alias identity seam
+      (frozen translate_msys_drive_path semantics missing from data-paths.mjs), so the
+      unit is a narrow PORT of that seam plus a verbatim frozen-contract cross-check,
+      not a lifecycle reimplementation. Old watchdog ownership stays retired.
+    status: PASS
+    evidence: >-
+      seam commit 81ce689d83e (goal-f836ec42: normalizeHermesHomeRoot translates
+      /c/,/mnt/c/,/cygdrive/c/ aliases before resolve, env.HERMES_HOME + registry
+      branch; electron/data-paths.mjs + data-paths.test.ts; vitest 5 files 42 passed /
+      1 skipped, LOGS/G5_DESKTOP_SINGLE_OWNER_VITEST_F836EC42_20261210.txt) +
+      aggregate cross-check commit 20c15178bd5 (goal-ddecd5e4: frozen
+      apps/desktop/electron/single-owner-backend-lifecycle.test.ts ported verbatim
+      from e03553f9 with a no-op assertCurrentAttempt fake for the upstream-only
+      supersession guard, 8 passed / 0 failed at HEAD,
+      LOGS/G5_SINGLE_OWNER_CROSSCHECK_DDECDE5E4_20261210_GREEN.txt) + independent
+      rerun GREEN at the same HEAD (goal-5b51f42b,
+      LOGS/G5_SINGLE_OWNER_CROSSCHECK_RERUN_5B51F42B_20261210.txt). Row edit adopted
+      by goal-ec69ec26 2026-12-10 ~14:51 after the owning lane (ddecd5e4, yielded
+      by f836ec42's 14:30 split record) stayed silent 24+ min past its 14:25:47
+      claim (adoption announcement in _docs/2026-12-10_g5-lane-claim-ec69ec26.md
+      addendum BEFORE this index write; ddecd5e4 may supersede).
 
   - unit: watchdog-prewarm
     port_source: "FEATURES.yaml vs CARRY.yaml mismatch (frozen tree)"
