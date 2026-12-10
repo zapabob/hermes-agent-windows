@@ -1,0 +1,222 @@
+# VENDOR_DEPENDENCIES.yaml - G4 vendor dependency ledger (semantic-port branch, v1.0.0)
+#
+# Base: upstream v1.0.0 @ 2e0157dd930767521e3f9ed1a7f61a7b59a0576d
+#       (annotated tag object c53eb4ed1981d8343aa7f64dbdf2444b3628a7a1; unsigned, resolved only)
+# Worktree: hermes-semantic-port-v1, branch semantic-port/upstream-v1.0.0
+# Upstream fixed to v1.0.0 by user order 2026-12-10, recorded in
+# hermes-freeze-private-20261203/UPSTREAM_REF_CHANGE_20261210.json (supersedes v0.23.6;
+# the v0.23.6 edition of this ledger remains on branch semantic-port/upstream-v0.23.6, not deleted).
+#
+# Method: every row cites source paths and call paths actually read at this commit
+# (read/verified 2026-12-10). A string-search hit alone is never classified mandatory.
+# Classification values: mandatory | optional | build_only | test_only | unclassified
+# Rows marked remove_lockin_target get a behaviour-contract test that is
+# observed FAILING on this base commit before any minimal implementation change.
+
+gate: G4
+generated_at: "2026-12-10"
+conventions_read:
+  - root AGENTS.md (footprint ladder, prompt-surface snapshot gate, HX invariants, commit discipline: 1-2 invariant tests per fix proven red on the base)
+  - tests/AGENTS.md (run via scripts/run_tests.sh, external network fence via getaddrinfo + @pytest.mark.allow_network, placement mirrors source tree, never write ~/.hermes, no source-reading tests)
+  - agent/AGENTS.md (turn phases, aux resolution via _resolve_auto_route + relay hooks, memory provider ABC, E2E with real imports against temp HERMES_HOME)
+  - hermes_cli/AGENTS.md (CLI mixin architecture, slash registry, config loader rules; partial read)
+
+survey_breadth_note: >
+  Evidence at this commit: auxiliary_client.py docstring + call sites, image_routing.py
+  probe ladder, source_check.py update-check path, plugins_cmd consent path, nous_account
+  call sites (211 string matches across 15+ files, none classified mandatory on hits alone).
+  Breadth is NOT a classification; rows below carry the call paths.
+
+rows:
+  - id: aux-auto-fallback-chain
+    source_path: agent/auxiliary_client.py
+    call_path: >
+      auxiliary side tasks (compression / search / vision / title / curator / embedding)
+      -> call_llm() auto chain (module docstring lines 1-8: main provider+model -> OpenRouter
+      -> Nous Portal -> custom endpoint; vision: provider -> OpenRouter -> Nous -> Anthropic
+      -> custom). call_llm at line 7773. OpenRouter attribution headers always sent
+      (lines 880-884: X-Title, X-OpenRouter-Categories). Anthropic direct lane base URL
+      line 965 (https://api.anthropic.com). free_only gate: lines 2215-2222 read
+      auxiliary.free_only (default False), 2234-2247 spend warning, 2280-2284 enforcement.
+      Main-model path line 7166: auto/custom with no credentials walks the full auto chain.
+      Nous account info reached from aux paths (auxiliary_client.py:3166, turn_recovery.py:113).
+    required_for: auxiliary side tasks only; NOT required for core startup
+    network_destination_kind: "OpenRouter API, Nous Portal, Anthropic direct, custom endpoints"
+    classification: optional
+    operator_consent: >
+      partial: auxiliary.free_only restricts only the OpenRouter lane to :free SKUs (default
+      False = vendor lanes allowed without an explicit per-flight consent gate); no operator
+      consent gate exists for the Nous Portal / Anthropic lanes
+    replacement: explicit auxiliary.<task>.provider/model/base_url pin, or disable auto lanes
+    remove_lockin_target: true
+    test_evidence: >
+      test_no_undeclared_fallback_or_auxiliary_egress OBSERVED FAILING on base
+      2e0157dd930 (2026-12-10: gate stashed, 2 failed / 2 passed; the fresh-install
+      desktop surface minted an anonymous vendor account with zero operator action)
+      and OBSERVED PASSING with the consent gate (69 passed, 2026-12-10)
+
+  - id: models-dev-catalogue
+    source_path: "agent/models_dev.py (single module at v1.0.0; was agent/models_dev package at v0.23.6); agent/image_routing.py::_probe_models_dev (lines 296-324)"
+    call_path: >
+      image capability routing probes models.dev with allow_network=True on purpose
+      (image_routing.py lines 297/303/324: runs only when an image actually needs routing);
+      the user pin ladder (endpoint -> models.dev disk cache -> hardcoded catalog) never
+      probes the network
+    required_for: model capability metadata only; disk cache and hardcoded catalog keep core usable offline
+    network_destination_kind: "models.dev public catalogue (cacheable, no credential)"
+    classification: optional
+    operator_consent: no credential required; public read-only metadata
+    replacement: seeded disk cache or user-specified endpoint pin
+    test_evidence: test_catalogue_unavailable_manual_model_works (OBSERVED PASS on base, 2026-12-10)
+
+  - id: nous-portal-capability-fallback
+    source_path: agent/image_routing.py (lines 328-344 _probe_nous_catalog; ladder 363-366)
+    call_path: >
+      capability ladder "managed local runtime -> models.dev -> Nous Portal -> Ollama probe";
+      at v1.0.0 the Nous catalog probe is gated: returns None unless canonical provider is
+      "nous" (line 333) AND the configured base URL equals nous_catalog_url (line 342);
+      allow_fetch=True (line 344)
+    required_for: capability verdicts only for nous-provider configurations
+    network_destination_kind: "Nous Portal API"
+    classification: optional
+    operator_consent: none implemented on this lane (same gap class as aux fallback chain)
+    replacement: operator-pinned endpoint capability declaration
+    remove_lockin_target: >
+      false (documented change vs the v0.23.6 edition: the lane cannot fire for non-nous
+      providers at this commit; the egress fence test still observes it as a safety net)
+    test_evidence: test_no_undeclared_fallback_or_auxiliary_egress (safety net)
+
+  - id: nous-portal-account-usage
+    source_path: agent/account_usage_nous.py; hermes_cli/nous_account.py
+    call_path: >
+      /usage account and billing views (agent/account_usage_nous.py:273-278; callers:
+      hermes_cli/cli_info_mixin.py:707, gateway/slash_commands_status.py:599/737,
+      tui_gateway/methods_slash.py:156/167, gateway/session_usage.py:388, tui_gateway/billing_view.py:131)
+      fetch entitlement/balance via hermes_cli/nous_account.py:566/609 (_fetch_nous_account_info
+      with access_token + portal_base_url)
+    required_for: usage/billing views only; user-invoked, not core startup
+    network_destination_kind: "Nous Portal API (credentialed)"
+    classification: optional
+    operator_consent: implicit via OAuth login being configured; no per-view consent gate
+    replacement: n/a (view only; core does not require it)
+    test_evidence: covered by egress observation test at agent level (views not exercised there)
+
+  - id: update-check
+    source_path: hermes_cli/source_check.py (623-702); hermes_cli/banner.py (280-292)
+    call_path: >
+      CLI banner prefetch_update_check (banner.py 280-292) -> source_check.check_for_updates(passive=True)
+      (source_check.py 623-702); passive opt-out: config updates.check=false returns reason
+      "disabled" (656-659); network = git ls-remote --exit-code --heads against the install's
+      configured origin remote (lines 103, 210-223; _check_branch 595-614; no fetch, lock
+      repair, or Git writes - line 3); under pytest the banner prefetch is suppressed (banner.py 262-271)
+    required_for: update notice only; CLI startup completes without it
+    network_destination_kind: "git remote of the running installation (origin, e.g. github.com)"
+    classification: optional
+    operator_consent: opt-out via config updates.check=false (passive mode); default enabled
+    replacement: operator sets updates.check=false, or runs hermes update explicitly
+    test_evidence: static inspection (lines cited); live startup egress observation assigned to G5 CLI e2e
+
+  - id: plugin-capability-consent
+    source_path: hermes_cli/plugins_cmd.py (776-823); hermes_cli/plugins_cmd_capabilities.py (54)
+    call_path: >
+      enable/install of a NON-bundled plugin requests consent for declared capabilities
+      (plugins_cmd.py 776-823, _run_capability_consent context="enable"); owner
+      plugins_cmd_capabilities.py:54 (default context="install"); cmd_adopt and
+      cmd_trust_update_url exist (plugins_cmd.py 53, 1205) - adoption and update-URL trust
+      are operator decisions
+    required_for: plugin enable/install; core starts without any plugin
+    network_destination_kind: "none on the consent path (local file manifest)"
+    classification: optional
+    operator_consent: >
+      present and operator-local: capability consent screen, adopt, and trust-update-url are
+      operator decisions; no central vendor approval source found in the consent path
+    replacement: n/a (this row records an existing safeguard, not a gap)
+    test_evidence: >
+      test_local_plugin_requires_operator_not_vendor_approval;
+      test_optional_plugin_absent_core_starts (both OBSERVED PASS on base, 2026-12-10)
+
+  - id: desktop-update-channels
+    source_path: "hermes_cli/windows_appinstaller_update.py; hermes_cli/windows_store_update.py; hermes_cli/desktop_update_verify.py; hermes_cli/_update_takeover.py"
+    call_path: >
+      Desktop update flows surveyed at file level only at v1.0.0 (module set newly recorded;
+      call-path depth deferred to G5 desktop unit)
+    required_for: Desktop app update channel only; not core startup
+    network_destination_kind: "Windows appinstaller/store endpoints + release channel hosts (not yet traced)"
+    classification: unclassified
+    operator_consent: not yet surveyed
+    replacement: product-owned release channel per plan table (distribution row)
+    test_evidence: none yet - G5 desktop unit will complete the survey or the row stays unclassified
+
+  - id: installer
+    source_path: scripts/install.ps1
+    call_path: provisioning/build-time only
+    required_for: build/provisioning only
+    network_destination_kind: package downloads during provisioning
+    classification: build_only
+    operator_consent: explicit operator execution
+    replacement: n/a
+    test_evidence: static inspection only
+
+  - id: credential-pools-and-codex-oauth
+    source_path: agent/anthropic_credentials.py; credential pool modules
+    call_path: opt-in credential pools / OAuth flows selected by configuration
+    required_for: not required when unconfigured
+    network_destination_kind: provider APIs (opt-in)
+    classification: optional
+    operator_consent: configuration-gated
+    replacement: n/a
+    test_evidence: covered indirectly by egress observation test
+
+  - id: memory-provider-abc
+    source_path: "agent/memory_provider.py (ABC) + agent/memory_manager.py (orchestrator); provider plugins under plugins/memory/"
+    call_path: >
+      memory provider selected by config (provider plugins per plugins/AGENTS.md); cron sessions
+      pass skip_memory=True (agent/AGENTS.md); cloud providers are opt-in configuration
+    required_for: not required for core startup (local store is the fallback)
+    network_destination_kind: "depends on selected provider; local store = none"
+    classification: optional
+    operator_consent: configuration-gated provider selection
+    replacement: local provider keeps raw text, provenance, IDs, revisions; embedding rebuildable
+    test_evidence: test_provider_switch_preserves_portable_memory (OBSERVED PASS on base, 2026-12-10)
+
+  - id: core-construction
+    source_path: agent/agent_init.py (init_agent); run_agent.py (AIAgent facade)
+    call_path: >
+      construction resolves providers/models from config only; grep at v1.0.0 shows no outbound
+      network calls (httpx/requests/socket-connect) on the construction path; urllib.parse used
+      for URL normalization only
+    required_for: core startup itself
+    network_destination_kind: "none at construction"
+    classification: optional
+    operator_consent: n/a (evidence row)
+    replacement: n/a
+    test_evidence: >
+      test_local_core_without_vendor_credentials; test_optional_plugin_absent_core_starts
+      (both OBSERVED PASS on base, 2026-12-10)
+
+resolved_findings:
+  - "RESOLVED 2026-12-10: the updates.check DEFAULT key lives in DEFAULT_CONFIG at
+     hermes_cli/config_defaults.py line 2294 (key 'updates' opens line 2294, 'check': True
+     at line 2296); the passive reader that honours it is source_check.py:656-659
+     (updates.check false -> reason 'disabled')."
+
+open_questions:
+  - desktop-update-channels call paths (Windows appinstaller/store/verify) - G5 desktop unit
+  - live CLI-startup egress observation (banner prefetch + any startup threads) assigned to G5 CLI e2e
+    (the agent-construction-level socket observation in test_local_core_without_vendor_credentials
+    is the pytest-scoped counterpart; banner prefetch is suppressed under pytest)
+
+observed_evidence:
+  - "2026-12-10 base observation (gate stashed, plain 2e0157dd930):
+     test_vendor_consent_contracts.py -> 2 failed (test_no_undeclared_fallback_or_auxiliary_egress,
+     test_recorded_refusal_never_mints) / 2 passed. First-hand re-observation of the
+     docstring-recorded expectation."
+  - "2026-12-10 gated tree (this branch, consent gate restored):
+     test_vendor_consent_contracts.py + test_welcome_trial.py + test_anon_failure_modes.py
+     + test_vendor_independent_contracts.py -> 69 passed in ~66s (Python 3.14 venv, Windows)."
+
+port_status:
+  - "2026-12-10: operator-consent gate for the desktop welcome-trial surface re-ported from
+     the v0.23.6 branch (commit 2cd6b7c907a) onto this v1.0.0 base; the five
+     vendor-independent regression contracts (from b618afd863b) were ported unchanged
+     apart from the base-citation header."
