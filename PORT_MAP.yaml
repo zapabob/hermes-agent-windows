@@ -80,7 +80,8 @@ units:
     upstream_owner_candidate: "plugins/memory provider ABC at base (MemoryProvider ABC + MemoryManager verified, 2026-12-10)"
     verdict: COMPOSE
     reason: "express as memory plugin contracts; embedding rebuild allowed, raw text not lost"
-    status: NOT_RUN
+    status: PASS
+    evidence: "ADOPTED 2026-12-10 (goal-0f85f817): tests/plugins/memory/test_portable_memory_contracts.py (commit 1cfeb5264f7) proves provider-switch portability (raw text, IDs, revisions, corrections, retraction, provenance round-trip byte-identically), builtin MEMORY.md/USER.md survival across provider on/off, envelope wire format with no derived vectors, and embeddings as rebuildable derived data; isolated pytest win32/.venv/TZ=UTC/cleared provider env: 3 failed 4 passed before fix -> 7 passed in 3.85s (LOGS/G5_MEMORY_RESIDUE_PYTEST_0F85F817_1405_GREEN.txt)"
 
   - unit: desktop-git-review
     port_source: "apps/desktop/electron/git-review-ops.ts (frozen tree)"
