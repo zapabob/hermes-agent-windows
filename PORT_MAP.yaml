@@ -92,12 +92,17 @@ units:
     status: NOT_RUN
 
   - unit: desktop-update-channels
-    port_source: "G4 ledger row desktop-update-channels (hermes_cli/windows_appinstaller_update.py et al. at base, surveyed at file level only)"
+    port_source: "G4 ledger row desktop-update-channels (hermes_cli/windows_appinstaller_update.py et al. at base)"
     contract: "update/distribution channels are product-owned; vendor channel is never a core startup requirement"
-    upstream_owner_candidate: "the same four modules at base; call-path depth survey pending"
-    verdict: HOLD
-    reason: "file-level survey only; call paths and product ownership decision deferred to the G5 desktop unit"
-    status: HOLD
+    upstream_owner_candidate: "the same four modules at base; call-path depth survey complete (see evidence)"
+    verdict: KEEP
+    reason: >-
+      HOLD closed 2026-12-10: channels are product-owned (Update.appinstaller feed URI is
+      product configuration staged per channel; Store path requires explicit consent UI);
+      both check paths are standalone payload modules with graceful not-packaged/unknown
+      degradation and no core startup imports — no REMOVE_LOCKIN row triggered.
+    status: PASS
+    evidence: "CLOSED 2026-12-10 (goal-f836ec42 adoption-takeover; primary survey goal-cd03405b in hermes-freeze-private-20261203/G5_HOLD_EVIDENCE_20261210.json, independent re-verification in G5_UPD_CHANNELS_CLOSURE_F836EC42_20261210.json): windows_appinstaller_update.py read in full — package-identity HRESULT 0x80073D54 -> {available:false, reason:'not-packaged'} exit 0, all failures -> {available:null} (never a false 'no update'), no direct vendor HTTP call (OS-registered .appinstaller feed via winrt check_update_availability_async); windows_store_update.py — JSON contract, consent UI requires a desktop window, failures -> available:null; grep at HEAD 2435b7ef179 shows the three modules referenced only by themselves/tests/CI classifiers/packaging exclusions, no core-startup import; electron-builder.config.cjs line 266 stages Update.appinstaller only under product-configured autoUpdateFeed. Scope caveat: survey + code-level verification; live update-handoff egress observation on real Windows folded into G6 real-machine evidence."
 
   - unit: xr-voice-optins
     port_source: "VRChat / Unity / Irodori / VOICEVOX ledger paths (frozen tree)"
