@@ -6,6 +6,7 @@ init_session() failure handling, and the CWD marker contract.
 
 import os
 import shutil
+import sys
 from unittest.mock import MagicMock
 
 import pytest
@@ -13,6 +14,26 @@ import pytest
 from terminal_backends import sudo as terminal_tool_sudo
 from terminal_backends.environment import BaseEnvironment
 from terminal_backends.environment_output import _BoundedOutputCollector
+
+
+def _group_stdin_bash():
+    """Resolve a bash that honors a multiline ``-c`` argument.
+
+    Windows ships WSL's ``bash.EXE`` on PATH; it drops the embedded newlines
+    when passing ``-c`` arguments, so the SDK heredoc group-stdin contract
+    (probe 2026-12-10: WSL ``<|>`` vs Git bash ``<alpha|beta>``) only holds for
+    a Git-for-Windows installation. POSIX resolves PATH normally.
+    """
+    if sys.platform == "win32":
+        program_files = os.environ.get("ProgramFiles", r"C:\Program Files")
+        for candidate in (
+            os.path.join(program_files, "Git", "bin", "bash.exe"),
+            os.path.join(program_files, "Git", "usr", "bin", "bash.exe"),
+        ):
+            if os.path.isfile(candidate):
+                return candidate
+        return None
+    return shutil.which("bash")
 
 
 class _TestableEnv(BaseEnvironment):
@@ -236,6 +257,11 @@ class TestAtomicSnapshotWrite:
 class TestSnapshotFileModes:
     """Snapshot metadata files are private without changing user command umask."""
 
+    @pytest.mark.skipif(
+        sys.platform == "win32",
+        reason="POSIX stat-mode semantics: Windows Python reports 0o666 for writable files, "
+               "and PATH 'bash' resolves to WSL bash, which cannot touch Windows temp paths",
+    )
     def test_snapshot_and_cwd_files_are_0600(self, tmp_path):
         import os
         from pathlib import Path
@@ -314,14 +340,11 @@ class TestEmbedStdinHeredoc:
         assert d1 != d2  # UUID-based, should be unique
 
     def test_compound_command_receives_stdin_as_a_group(self):
-        import shutil
         import subprocess
 
-        import pytest
-
-        bash = shutil.which("bash")
+        bash = _group_stdin_bash()
         if bash is None:
-            pytest.skip("bash required")
+            pytest.skip("a multiline -c capable bash required")
 
         command = BaseEnvironment._embed_stdin_heredoc(
             'IFS= read -r first; IFS= read -r second; '
