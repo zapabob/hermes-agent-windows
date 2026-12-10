@@ -104,7 +104,8 @@ units:
     upstream_owner_candidate: "plugin/skill surface"
     verdict: OPTIONAL_PLUGIN
     reason: "capability at the edge, never core"
-    status: NOT_RUN
+    status: PASS
+    evidence: "VERIFIED 2026-12-10 (goal-74a6e235): base core import survey clean — no irodori/voicevox/vrchat/heygen/unity references in run_agent.py, cli.py, toolsets.py, model_tools.py, hermes_state.py, hermes_constants.py, tools/, agent/, gateway/; frozen surfaces live at the edge (plugins/irodori_tts, docs/vrchat_*, _docs/*, private restore); core independence re-proven at HEAD f8f60b8833a by re-running tests/hermes_cli/test_vendor_independent_contracts.py — 5 passed, 0 failed (LOGS/G5_XR_VOICE_CORE_INDEPENDENCE_20261210_1347.txt, win32, TZ=UTC, provider env cleared, isolated HERMES_HOME); capabilities stay at the plugin/skill edge, opt-in transport is the operator's choice, no core port required"
 
 intended_differences:
   - "vendor lock-in removals per VENDOR_DEPENDENCIES.yaml rows marked remove_lockin_target"
