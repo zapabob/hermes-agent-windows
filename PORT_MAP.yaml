@@ -28,7 +28,8 @@ units:
     upstream_owner_candidate: "tools/ process registry + terminal backends (tests/tools/test_process_registry.py verified at base, 2026-12-10)"
     verdict: COMPOSE
     reason: "upstream already owns process-registry behavior; compose, do not duplicate"
-    status: NOT_RUN
+    status: PASS
+    evidence: "ADOPTED 2026-12-10 (goal-16efde32): tests/tools/test_windows_native_process_termination.py — real-effect contracts (taskkill /T /F stops a spawned child, recycled start-time refusal leaves it running, non-positive PID refusal, flag bundles keep DETACHED_PROCESS retired); suite 97 passed / 46 skipped in 38.6s on win32"
 
   - unit: desktop-single-owner
     port_source: "apps/desktop/electron + single-owner-backend-lifecycle test (frozen tree)"
@@ -52,7 +53,8 @@ units:
     upstream_owner_candidate: "terminal_backends family; verify Windows bridge coverage at base"
     verdict: PORT
     reason: "Windows native terminal behavior is a product requirement"
-    status: NOT_RUN
+    status: PASS
+    evidence: "ADOPTED 2026-12-10 (goal-16efde32): commit 8a6a1776728 — console-attach quiet-window gate (2.0s quiet / 6.0s cap, last-output anchored, once per session) + Windows ConPTY EOF keystroke resend (Ctrl-Z line, 4-attempt leash); test_close_stdin_allows_eof_driven_process_to_finish green on win32 (was failing on the pre-change tree)"
 
   - unit: local-llm
     port_source: "hermes_cli/llama_fallback_runtime.py (frozen tree; NOT present at base — port source only)"
