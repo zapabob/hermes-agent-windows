@@ -13,6 +13,7 @@ import pytest
 from persistence_assembly import store_location
 
 from tests.fixtures.storage_holder import policy_key, raw_holder
+from tests.hermes_cli.anon_portal import record_consent
 from tests.waiting import async_wait_until
 
 
@@ -79,6 +80,9 @@ async def _request(conn, rid, method, params):
 @pytest.mark.asyncio
 async def test_a_fresh_install_is_offered_onboarding_once_the_desktop_says_it_is_local(tmp_path, monkeypatch):
     conn = await _connect(tmp_path, monkeypatch)
+    # The vendor-neutral default mints nothing on boot: the offer survives, and the trial becomes
+    # claimable on this surface only with the operator's recorded ``onboarding.welcome_trial: true``.
+    record_consent(monkeypatch)
     try:
         before = await _request(conn, 1, "onboarding.state", {"assume_fresh": True})
         assert before["result"]["eligible"] is False
@@ -163,7 +167,9 @@ async def test_a_trial_users_desktop_chat_runs_on_the_free_model(tmp_path, monke
 
 @pytest.mark.asyncio
 async def test_a_fresh_launch_claims_the_trial_and_opens_onboarding_on_it(tmp_path, monkeypatch):
-    """The whole first launch: the claim mints the guest, and the chat it opens runs on the free model."""
+    """The whole first launch: with the operator's consent recorded, the claim mints the guest and the
+    chat it opens runs on the free model (without consent the launch mints nothing, per the
+    vendor-neutral default tested in ``tests/hermes_cli/test_vendor_consent_contracts.py``)."""
     from hermes_cli import anon_auth, welcome_trial
     state = {}
     guest = {"auth_method": anon_auth.ANON_AUTH_METHOD, anon_auth.WELCOME_CLAIM_FLAG: True}
@@ -178,6 +184,7 @@ async def test_a_fresh_launch_claims_the_trial_and_opens_onboarding_on_it(tmp_pa
     monkeypatch.setattr(welcome_trial, "claim_desktop_free_tier", claim)
     monkeypatch.setattr(welcome_trial, "_has_nous_identity", lambda: bool(state))
     conn = await _connect(tmp_path, monkeypatch)
+    record_consent(monkeypatch)  # the fake claim consults claim_blocker: consent unlocks the mint
     try:
         await _request(conn, 1, "client.capabilities", {"desktop_local": True})
         started = await _request(conn, 2, "onboarding.start",
