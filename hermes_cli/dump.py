@@ -48,8 +48,10 @@ def _git_output(project_root: Path, *args: str) -> str:
     if not inspect_git(cwd=project_root).usable:
         return ""
     try:
+        from hermes_cli._subprocess_compat import windows_hide_flags
+
         result = subprocess.run(["git", *args], capture_output=True, text=True, encoding='utf-8', errors='replace',
-                                timeout=5, cwd=str(project_root), check=False)
+                                timeout=5, cwd=str(project_root), check=False, creationflags=windows_hide_flags())
         return result.stdout.strip() if result.returncode == 0 else ""
     except Exception:
         return ""

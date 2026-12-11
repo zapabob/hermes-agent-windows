@@ -84,6 +84,11 @@ def _doctor_tool(name: str) -> tuple[str | None, str]:
 
 def _run_ok(cmd: list[str], timeout: int, **kw) -> bool:
     """True when *cmd* exits 0 within *timeout*; a timeout counts as failure."""
+    from hermes_cli._subprocess_compat import windows_hide_flags
+
+    # CREATE_NO_WINDOW: the doctor may run from the console-less backend; docker/ssh/gh are console
+    # children that would otherwise each own a visible console (#54220/#56747).
+    kw["creationflags"] = kw.get("creationflags", 0) | windows_hide_flags()
     try:
         return subprocess.run(cmd, capture_output=True, timeout=timeout, **kw).returncode == 0  # noqa: PLW1510 -- forwarding wrapper: callers pass subprocess kwargs via **kwargs (check may arrive through it); an explicit check=False would raise TypeError
     except subprocess.TimeoutExpired:

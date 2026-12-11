@@ -15,7 +15,7 @@ import os
 import subprocess
 from typing import Dict, Optional
 
-from hermes_cli._subprocess_compat import harden_git_argv, noninteractive_repo_git_env
+from hermes_cli._subprocess_compat import harden_git_argv, noninteractive_repo_git_env, windows_hide_flags
 
 TAIL_LINES = 20
 TAIL_CHARS = 2_000
@@ -57,7 +57,8 @@ def git_state_hint(cwd: Optional[str]) -> Optional[str]:
         try:
             out = subprocess.run(["git", "-C", cwd, *harden_git_argv(args)], capture_output=True,
                                  text=True, encoding="utf-8", errors="replace",
-                                 stdin=subprocess.DEVNULL, timeout=_GIT_TIMEOUT_S, env=env, check=False)
+                                 stdin=subprocess.DEVNULL, timeout=_GIT_TIMEOUT_S, env=env, check=False,
+                                 creationflags=windows_hide_flags())  # console-less agent: no flash (#54220/#56747)
         except (OSError, subprocess.SubprocessError):
             return None
         return out.stdout if out.returncode == 0 else None

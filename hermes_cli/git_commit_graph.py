@@ -32,6 +32,7 @@ from hermes_cli._subprocess_compat import (
     kill_process_tree,
     noninteractive_git_env,
     popen_detached,
+    windows_hide_flags,
 )
 from hermes_cli._startup_fast import project_root_str
 
@@ -137,7 +138,10 @@ def run_bounded_git(repo_root: str, args: Sequence[str], timeout: float, env: Op
         cmd = ["nice", "-n", "19", *cmd]
         group_kw: dict = {}
     else:
-        group_kw = {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
+        # CREATE_NEW_PROCESS_GROUP + CREATE_NO_WINDOW: maintenance (repack, commit-graph) runs from
+        # the console-less backend; without NO_WINDOW every git child owns a visible console
+        # (#54220/#56747).
+        group_kw = {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | windows_hide_flags()}
     with tempfile.TemporaryFile() as err:
         proc = spawn_owned(cmd, purpose=f"git {args[0]}", cwd=repo_root, stdin=subprocess.DEVNULL,
                            stdout=subprocess.DEVNULL, stderr=err, env=env, **group_kw)

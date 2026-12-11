@@ -70,9 +70,11 @@ def _run_git(repo_dir: Path, *args: str) -> str | None:
     if _git_unusable(repo_dir):
         return None
     try:
+        from hermes_cli._subprocess_compat import windows_hide_flags
+
         result = subprocess.run(
             ["git", *args], capture_output=True, stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
-            timeout=3, cwd=str(repo_dir), check=False,
+            timeout=3, cwd=str(repo_dir), check=False, creationflags=windows_hide_flags(),
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -237,6 +239,8 @@ def _git_version_info(repo_dir: Path, *, include_untracked: bool = False) -> Ver
             status_command.append("-uno")
         dirty = False
         if not _git_unusable(repo_dir):
+            from hermes_cli._subprocess_compat import windows_hide_flags
+
             dirty_result = subprocess.run(
                 status_command,
                 capture_output=True,
@@ -245,6 +249,7 @@ def _git_version_info(repo_dir: Path, *, include_untracked: bool = False) -> Ver
                 timeout=3,
                 cwd=str(repo_dir),
                 check=False,
+                creationflags=windows_hide_flags(),
             )
             dirty = dirty_result.returncode == 0 and bool((dirty_result.stdout or "").strip())
     except (OSError, subprocess.SubprocessError):

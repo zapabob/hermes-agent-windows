@@ -147,10 +147,12 @@ def check_legacy_desktop_checkout() -> None:
         if not git_usable:
             return None
         try:
+            from hermes_cli._subprocess_compat import windows_hide_flags
+
             return subprocess.run(
                 ["git", "-C", str(checkout), *args],
                 capture_output=True, text=True, encoding="utf-8", timeout=10,
-                check=False,
+                creationflags=windows_hide_flags(), check=False,
             )
         except (OSError, subprocess.SubprocessError):
             return None
@@ -565,7 +567,10 @@ def _gh_authenticated() -> bool:
     if not _safe_which("gh"):
         return False
     try:
-        result = subprocess.run(["gh", "auth", "status"], capture_output=True, timeout=10, check=False)
+        from hermes_cli._subprocess_compat import windows_hide_flags
+
+        result = subprocess.run(["gh", "auth", "status"], capture_output=True, timeout=10, check=False,
+                                creationflags=windows_hide_flags())
         return result.returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False

@@ -156,7 +156,7 @@ def _last_activity(path: str) -> float:
     nearest surviving parent directory was stamped by the unlink. The index is not a signal:
     the classifier's own ``git status`` may rewrite it. ``GIT_OPTIONAL_LOCKS=0`` keeps this probe from refreshing (and re-stamping) the index.
     """
-    from hermes_cli._subprocess_compat import noninteractive_repo_git_env
+    from hermes_cli._subprocess_compat import noninteractive_repo_git_env, windows_hide_flags
     newest = 0.0
     wt = Path(path)
     env = noninteractive_repo_git_env(path)
@@ -165,10 +165,11 @@ def _last_activity(path: str) -> float:
     env["GIT_OPTIONAL_LOCKS"] = "0"
     try:
         git_dir = subprocess.run(["git", "rev-parse", "--absolute-git-dir"], cwd=path, env=env, capture_output=True,
-                                 text=True, encoding="utf-8", errors="surrogateescape", timeout=10, stdin=subprocess.DEVNULL, check=False).stdout.strip()
+                                 text=True, encoding="utf-8", errors="surrogateescape", timeout=10,
+                                 stdin=subprocess.DEVNULL, check=False, creationflags=windows_hide_flags()).stdout.strip()
         status = subprocess.run(["git", "status", "--porcelain", "-z", "-uall", "--no-renames"], cwd=path, env=env,
                                 capture_output=True, text=True, encoding="utf-8", errors="surrogateescape",
-                                timeout=60, stdin=subprocess.DEVNULL, check=False)
+                                timeout=60, stdin=subprocess.DEVNULL, check=False, creationflags=windows_hide_flags())
     except (OSError, subprocess.SubprocessError):
         return time.time()
     if status.returncode != 0:

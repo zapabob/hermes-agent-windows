@@ -161,8 +161,10 @@ def hidden_index_edits(wt_path, env=None) -> list[str]:
 
 def _hash(wt: Path, env, data: bytes, rel: str, *, raw: bool) -> str:
     args = ["hash-object", "--stdin"] + (["--no-filters"] if raw else [f"--path={rel}"])
+    from hermes_cli._subprocess_compat import windows_hide_flags
+
     result = subprocess.run(["git", *args], cwd=str(wt), env=env, input=data, capture_output=True,
-                            timeout=60, check=False)
+                            timeout=60, check=False, creationflags=windows_hide_flags())
     return result.stdout.decode("ascii", "replace").strip() if result.returncode == 0 else ""
 
 
