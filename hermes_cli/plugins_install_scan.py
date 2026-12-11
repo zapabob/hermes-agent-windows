@@ -497,10 +497,13 @@ def _reviewed_at_head(plugin_dir: Path, reviewed: Iterable[ReviewedScanFinding])
         return ()
     try:
         git = _git_in(plugin_dir)
+        from hermes_cli._subprocess_compat import windows_hide_flags
+
+        flags = windows_hide_flags()
         listed = subprocess.run([*git, "ls-tree", "-z", "HEAD", "--", *files], capture_output=True, check=True,
-                                timeout=60, stdin=subprocess.DEVNULL).stdout
+                                timeout=60, stdin=subprocess.DEVNULL, creationflags=flags).stdout
         hashed = subprocess.run([*git, "hash-object", "--", *files], capture_output=True, check=True,
-                                timeout=60, stdin=subprocess.DEVNULL).stdout.split()
+                                timeout=60, stdin=subprocess.DEVNULL, creationflags=flags).stdout.split()
     except (OSError, subprocess.SubprocessError):
         return ()
     pinned = {}

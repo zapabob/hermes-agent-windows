@@ -57,6 +57,8 @@ def read_git_head(root: Path) -> str | None:
             text=True, encoding="utf-8", errors="replace",
             timeout=10,
             check=False,
+            # bootstrap phase runs before app imports; the inline flag mirrors _launchers.py
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.SubprocessError):
         return None

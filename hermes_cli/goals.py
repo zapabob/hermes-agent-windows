@@ -510,9 +510,15 @@ def run_gate(gate: GoalGate, *, cwd: Optional[str] = None) -> tuple[bool, int, s
             # utf-8/replace: operator-configured output is arbitrary bytes; strict codepage decoding
             # of one unmappable byte (emoji/CJK on a non-UTF-8 Windows console) kills the reader
             # thread and the tail the agent needs arrives empty.
+            from hermes_cli._subprocess_compat import windows_hide_flags
+
             proc = subprocess.run(  # noqa: S602 -- goal gates are user-authored shell commands
                 gate.command, shell=True, capture_output=True, text=True, encoding="utf-8", errors="replace",
                 timeout=max(1, int(gate.timeout_seconds)), cwd=cwd or None, env=env,
+                # windows_hide_flags: a gate the console-less backend runs must not flash a
+                # console for its cmd.exe child (a shell gate is usually git/test commands).
+                # No-op on POSIX (#54220/#56747).
+                creationflags=windows_hide_flags(),
                 check=False,
             )
         combined = (proc.stdout or "") + (("\n" + proc.stderr) if proc.stderr else "")

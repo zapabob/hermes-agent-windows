@@ -107,10 +107,12 @@ def _probe(git_cmd, cwd, *args):
     from hermes_cli.source_check import source_git_env
 
     try:
+        from hermes_cli._subprocess_compat import windows_hide_flags
+
         return subprocess.run(
             [*git_cmd, *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8",
             errors="replace", timeout=10, stdin=subprocess.DEVNULL, env=source_git_env(),
-            check=False)
+            creationflags=windows_hide_flags(), check=False)
     except (OSError, subprocess.SubprocessError) as exc:
         logger.debug("git %s did not answer: %s", " ".join(args), exc)
         return None

@@ -480,8 +480,11 @@ def _restart_gateway(target: Path) -> str | None:
     command = runtime_command(get_project_root(),
                               [*(["-p", name] if name else []), *RESTART_COMMAND.split()[1:], "--detach"])
     try:
+        from hermes_cli._subprocess_compat import windows_hide_flags
+
         done = subprocess.run(command, env=env, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8",
-                              errors="replace", timeout=_RESTART_TIMEOUT_SECONDS, check=False)
+                              errors="replace", timeout=_RESTART_TIMEOUT_SECONDS, check=False,
+                              creationflags=windows_hide_flags())
     except subprocess.TimeoutExpired:
         return f"it did not finish in {_RESTART_TIMEOUT_SECONDS} seconds"
     except OSError as exc:

@@ -1098,7 +1098,10 @@ async def open_profile_terminal_endpoint(name: str):
         command = _profile_setup_command(name)
 
         if sys.platform.startswith("win"):
-            subprocess.Popen(["cmd.exe", "/c", "start", "", command])  # noqa: ASYNC220 -- fire-and-forget spawn; Popen returns immediately and callers need the Popen object
+            from hermes_cli._subprocess_compat import windows_hide_flags
+
+            # CREATE_NO_WINDOW hides the launcher cmd's own flash; `start` still opens the terminal.
+            subprocess.Popen(["cmd.exe", "/c", "start", "", command], creationflags=windows_hide_flags())  # noqa: ASYNC220 -- fire-and-forget spawn; Popen returns immediately and callers need the Popen object
         elif sys.platform == "darwin":
             escaped = command.replace("\\", "\\\\").replace('"', '\\"')
             subprocess.Popen(["osascript", "-e",  # noqa: ASYNC220 -- fire-and-forget spawn; Popen returns immediately and callers need the Popen object

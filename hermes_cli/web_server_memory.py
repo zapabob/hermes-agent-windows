@@ -104,6 +104,8 @@ def _memory_provider_setup_env() -> dict[str, str]:
 def _run_setup_command(
     command: Any, *, display: str, shell: bool = False, timeout: int = 180
 ) -> subprocess.CompletedProcess:
+    from hermes_cli._subprocess_compat import windows_hide_flags
+
     return subprocess.run(
         command,
         shell=shell,
@@ -118,6 +120,9 @@ def _run_setup_command(
         encoding="utf-8",
         errors="replace",
         timeout=timeout,
+        # windows_hide_flags: provider setup runs from the console-less web backend — its
+        # bash/cmd child must not flash a console (no-op on POSIX; #54220/#56747).
+        creationflags=windows_hide_flags(),
         check=False,
     )
 

@@ -57,9 +57,14 @@ def _mint(command: str, label: str) -> tuple[str, Optional[float]]:
     if (refused := run_elsewhere_refusal()) is not None:
         raise CommandTokenError(refused)
     try:
+        from hermes_cli._subprocess_compat import windows_hide_flags
+
         completed = subprocess.run(  # noqa: S602 -- key_cmd is an operator-configured shell command, never model input
             command, stdin=subprocess.DEVNULL, shell=True, capture_output=True, text=True, errors="replace", timeout=_MINT_TIMEOUT_SECONDS,
             env=served_profile_child_env(inherit_credentials=True),
+            # windows_hide_flags: token minting from the console-less desktop/gateway backend
+            # must not flash a cmd.exe console per key_cmd (no-op on POSIX; #54220/#56747).
+            creationflags=windows_hide_flags(),
             check=False,
         )
     except subprocess.TimeoutExpired as exc:

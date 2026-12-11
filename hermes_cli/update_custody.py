@@ -337,6 +337,12 @@ def run_git(git_cmd: Sequence[str], args: Sequence[str], **kwargs) -> subprocess
     for key in _GIT_LOCATION_ENV:
         env.pop(key, None)
     kwargs["env"] = env
+    from hermes_cli._subprocess_compat import windows_hide_flags
+
+    # Updater git runs under the console-less desktop auto-update on Windows; without
+    # CREATE_NO_WINDOW each stash/reset/fetch owns a visible console (#117781). Merge, never
+    # clobber: network callers already pass no_prompt_git_kwargs() with hide flags.
+    kwargs["creationflags"] = kwargs.get("creationflags", 0) | windows_hide_flags()
     argv = git_argv(git_cmd, args)
     mutator = is_local_mutator(argv[1:])
     if mutator:

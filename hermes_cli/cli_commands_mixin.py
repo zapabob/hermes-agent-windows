@@ -865,9 +865,12 @@ class CLICommandsMixin(CLICommandsSessionToolsMixin, CLIHandoffMixin):
 
     def _worktree_list(self, repo_root: str, rest: str) -> None:
         try:
+            from hermes_cli._subprocess_compat import windows_hide_flags
+
             result = subprocess.run(
                 ["git", "worktree", "list"], capture_output=True, text=True, encoding="utf-8",
-                errors="replace", timeout=10, cwd=repo_root, check=False)
+                errors="replace", timeout=10, cwd=repo_root, check=False,
+                creationflags=windows_hide_flags())
             out = result.stdout.strip() if result.returncode == 0 else ""
         except Exception:
             out = ""

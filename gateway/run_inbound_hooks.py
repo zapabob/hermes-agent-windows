@@ -50,10 +50,14 @@ def _spawn_exec_shell(exec_cmd: str, cwd: Optional[str]) -> subprocess.Popen:
     """The command's shell, forked before this returns: sanitized env (the gateway process has every
     API key in os.environ), in its own process group so cleanup reaches what the shell starts
     (POSIX; Windows ignores it and _stop_exec_tree walks the tree with taskkill /T)."""
+    from hermes_cli._subprocess_compat import windows_hide_flags
     from terminal_backends.local import build_subprocess_env
     return subprocess.Popen(  # noqa: S602 -- quick_commands are user-authored shell snippets from config, never model input
         exec_cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=build_subprocess_env(), cwd=cwd,
         start_new_session=True,  # detached-spawn: ok — awaited; the timeout/cancel path kills its group
+        # windows_hide_flags: the console-less gateway's exec child must not flash a cmd.exe
+        # console (no-op on POSIX; #54220/#56747).
+        creationflags=windows_hide_flags(),
     )
 
 

@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from agent.verify.recipes import Recipe
+from hermes_cli._subprocess_compat import windows_hide_flags
 from hermes_cli.process_identity import release_process_group_once_empty, spawn_owned
 
 DEFAULT_PHASE_TIMEOUT = 600.0
@@ -29,6 +30,9 @@ PHASE_ORDER = ("bootstrap", "build", "test")
 _SUBPROCESS_KW: dict[str, Any] = dict(  # noqa: S604 -- the project's own recipe commands, same trust as the terminal tool (module docstring)
     shell=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
     text=True, errors="replace",
+    # windows_hide_flags: recipe phases run from the console-less desktop backend and their
+    # cmd.exe child must not flash a console (no-op on POSIX; #54220/#56747).
+    creationflags=windows_hide_flags(),
 )
 
 
@@ -202,6 +206,8 @@ def _compose_live_state_reason(root: Path) -> str | None:
         result = subprocess.run(
             ["docker", "compose", "ps", "--status", "running", "--format", "{{.Name}}"],
             cwd=root, capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL,
+            # console-less backend: docker.exe is a console binary — no flash (no-op on POSIX).
+            creationflags=windows_hide_flags(),
             check=False,
         )
     except FileNotFoundError:

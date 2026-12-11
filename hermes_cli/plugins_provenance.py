@@ -66,12 +66,14 @@ def _git_origin_url(plugin_dir: Path) -> Optional[str]:
     git = _resolve_git_executable()
     if git is not None:
         try:
+            from hermes_cli._subprocess_compat import windows_hide_flags
+
             proc = subprocess.run(
                 [git, "-C", str(plugin_dir), "remote", "get-url", "origin"],
                 capture_output=True,
                 text=True, encoding="utf-8", errors="replace",
                 timeout=10,
-                check=False,
+                creationflags=windows_hide_flags(), check=False,
             )
             if proc.returncode == 0:
                 url = (proc.stdout or "").strip()

@@ -88,7 +88,8 @@ def _head_sha(root: Path) -> str:
 
     try:
         head = subprocess.run([_git_executable(), "-C", str(root), "rev-parse", "HEAD"], capture_output=True,
-                              text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=60, check=False)
+                              text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=60,
+                              check=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if head.returncode == 0 and _SHA.fullmatch(head.stdout.strip()):
             return head.stdout.strip()
     except (OSError, subprocess.SubprocessError):

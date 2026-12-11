@@ -36,9 +36,11 @@ def _api(endpoint: str, *, query: str | None = None, paginate: bool = False,
     if paginate:
         command += ["--paginate", "--slurp"]
     try:
+        from hermes_cli._subprocess_compat import windows_hide_flags
+
         result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
                                 text=True, encoding="utf-8", errors="replace", timeout=30,
-                                check=True, env=_gh_env(profile_home))
+                                creationflags=windows_hide_flags(), check=True, env=_gh_env(profile_home))
     except subprocess.CalledProcessError as exc:
         # 401/403/404 = the login cannot see this repository (wrong profile identity
         # or missing grant), not a transient API failure. Persist only the status

@@ -39,6 +39,11 @@ def _cprint(text: str) -> None:
 
 def _git(args, cwd, timeout: float = 10, **kwargs):
     """Run ``git *args`` in *cwd* capturing UTF-8 text; raises like ``subprocess.run``."""
+    from hermes_cli._subprocess_compat import windows_hide_flags
+
+    # Console-less Windows backend: without CREATE_NO_WINDOW every worktree op owns a visible
+    # console that flashes (#117781). Callers may pass creationflags already; merge, never clobber.
+    kwargs["creationflags"] = kwargs.get("creationflags", 0) | windows_hide_flags()
     return subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8",  # noqa: PLW1510 -- forwarding wrapper: callers pass subprocess kwargs via **kwargs (check may arrive through it); an explicit check=False would raise TypeError
                           errors="replace", timeout=timeout, cwd=cwd, **kwargs)
 
@@ -726,10 +731,12 @@ def _worktree_branch_pr_merged(
                 if cache.get(cache_key) is True:
                     return True
 
+        from hermes_cli._subprocess_compat import windows_hide_flags
+
         result = subprocess.run(
             ["gh", "pr", "list", "--head", branch, "--state", "merged", "--json", "number", "--limit", "1"],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, cwd=worktree_path,
-            check=False,
+            creationflags=windows_hide_flags(), check=False,
         )
         if result.returncode != 0:
             return False

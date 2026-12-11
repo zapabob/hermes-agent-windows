@@ -83,9 +83,12 @@ def _restore_tui_workspace(tui_dir: Path) -> bool:
     if not git or not (tui_dir.parent / ".git").exists():
         return False
     try:
+        from hermes_cli._subprocess_compat import windows_hide_flags
+
         subprocess.run(
             [git, "restore", "--", tui_dir.name], cwd=str(tui_dir.parent), capture_output=True,
-            text=True, encoding="utf-8", errors="replace", check=False)
+            text=True, encoding="utf-8", errors="replace", check=False,
+            creationflags=windows_hide_flags())
     except OSError:
         return False
     return tui_dir.is_dir()

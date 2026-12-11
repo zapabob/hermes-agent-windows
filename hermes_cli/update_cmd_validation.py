@@ -48,9 +48,12 @@ def _critical_module_import_failures(
         "        failures.append((name, type(exc).__name__, str(exc)))\n"
         f"sys.stdout.write('\\n{marker}' + json.dumps(failures))\n")
     try:
+        from hermes_cli._subprocess_compat import windows_hide_flags
+
         result = subprocess.run(
             runtime_command(Path(root), code=probe), cwd=str(root), capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=120, check=False)
+            encoding="utf-8", errors="replace", timeout=120, check=False,
+            creationflags=windows_hide_flags())
     except subprocess.TimeoutExpired:
         return _probe_failure("TimeoutExpired", "timed out before reporting import health")
     except (OSError, subprocess.SubprocessError):

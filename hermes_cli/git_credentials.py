@@ -257,6 +257,9 @@ def run_git_with_credential_fallback(
     is a :func:`noninteractive_git_env`; *run_kwargs* must capture output so the refusal can be
     classified. Empty *url* means no fallback (local verbs)."""
     run_kwargs.setdefault("stdin", subprocess.DEVNULL)
+    # Callers (plugin clones, profile distributions) run from the console-less Windows backend;
+    # without CREATE_NO_WINDOW every network git verb owns a visible console (#117781).
+    run_kwargs.setdefault("creationflags", windows_hide_flags())
     env = dict(env)
     # An inherited askpass (VS Code terminal, ksshaskpass) would swallow the remote's 401 into a
     # dialog nobody answers: the run hits its timeout instead of failing with "could not read
