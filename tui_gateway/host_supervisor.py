@@ -84,10 +84,13 @@ def _repo_root() -> Path:
 
 def _check_output(argv: list[str], **kwargs: Any) -> str:
     """Stripped stdout of a short subprocess, or ``""`` on any failure."""
+    from hermes_cli._subprocess_compat import windows_hide_flags
+
     with contextlib.suppress(Exception):
         return subprocess.check_output(
             argv, stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace", stderr=subprocess.DEVNULL,
-            timeout=2, **kwargs).strip()
+            timeout=2, creationflags=windows_hide_flags(),  # console-less dashboard: no git flash (#54220)
+            **kwargs).strip()
     return ""
 
 
