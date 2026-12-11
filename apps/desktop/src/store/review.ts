@@ -36,6 +36,7 @@ const TREE_MODE_KEY = 'hermes.desktop.reviewTreeMode'
 const SCOPE_KEY = 'hermes.desktop.reviewScope'
 const SELECTED_KEY = 'hermes.desktop.reviewSelectedPath'
 const VIEW_KEY = 'hermes.desktop.reviewView'
+const REF_FILTER_KEY = 'hermes.desktop.reviewRefFilter'
 const REVIEW_REFRESH_DEBOUNCE_MS = 100
 const SHIP_INFO_STALE_MS = 30_000
 
@@ -136,14 +137,17 @@ export const $reviewSelectedPath = persistentAtom<null | string>(SELECTED_KEY, n
 export const $reviewDiff = atom<null | string>(null)
 export const $reviewDiffLoading = atom(false)
 
-// Which surface the pane body shows: the changed-file list or the read-only
-// commit history rail. Persisted like the tree-mode toggle.
-export type ReviewView = 'changes' | 'history'
+// Which surface the pane body shows: the changed-file list, the read-only
+// commit history rail, or the SCM rail (branches / tags / stashes). Persisted
+// like the tree-mode toggle.
+export type ReviewView = 'changes' | 'history' | 'scm'
 
 export const $reviewView = persistentAtom<ReviewView>(VIEW_KEY, 'changes', {
-  decode: raw => (raw === 'history' ? 'history' : 'changes'),
+  decode: raw => (raw === 'history' ? 'history' : raw === 'scm' ? 'scm' : 'changes'),
   encode: value => value
 })
+
+export const $reviewRefFilter = persistentAtom<'all' | 'local' | string>(REF_FILTER_KEY, 'all', Codecs.text)
 
 // Commit history for the history rail. List + selected-commit diff follow the
 // same bounded "re-probe on structural edges" model as the file list: the list
@@ -435,6 +439,10 @@ export function setReviewView(view: ReviewView): void {
   if (view === 'history') {
     void refreshReviewHistory()
   }
+}
+
+export function setReviewRefFilter(filter: 'all' | 'local' | string): void {
+  $reviewRefFilter.set(filter)
 }
 
 function refreshActiveReviewView(): void {

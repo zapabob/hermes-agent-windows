@@ -340,7 +340,7 @@ describe('project-associated new-session drag sources', () => {
     const onNewSessionSplit = vi.fn()
     vi.mocked(switchBranchInRepo).mockResolvedValue(undefined)
     vi.mocked(listRepoBranches).mockResolvedValue([
-      { checkedOut: false, isDefault: true, isRemote: false, name: 'main', worktreePath: null }
+      { checkedOut: false, isDefault: true, isRemote: false, name: 'main', sha: '1f0e6802811a2b3c4d5e6f7a8b9c0d1e2f3a4b5c', worktreePath: null }
     ])
 
     render(
@@ -374,7 +374,7 @@ describe('project-associated new-session drag sources', () => {
     // on a `master` repo `git switch main` dies, so the switch must be skipped.
     const onNewSessionSplit = vi.fn()
     vi.mocked(listRepoBranches).mockResolvedValue([
-      { checkedOut: true, isDefault: true, isRemote: false, name: 'master', worktreePath: '/repo' }
+      { checkedOut: true, isDefault: true, isRemote: false, name: 'master', sha: '2e0157dd9a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d', worktreePath: '/repo' }
     ])
 
     render(

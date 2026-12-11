@@ -5,13 +5,21 @@
 // plugin installs.
 import { ipcMain } from 'electron'
 
+import type * as GitRefOps from './git-ref-ops'
 import type * as GitRepoScan from './git-repo-scan'
 import type * as GitReviewOps from './git-review-ops'
 import type * as GitWorktreeOps from './git-worktree-ops'
 
+let gitRefOpsPromise: Promise<typeof GitRefOps> | undefined
 let gitReviewOpsPromise: Promise<typeof GitReviewOps> | undefined
 let gitWorktreeOpsPromise: Promise<typeof GitWorktreeOps> | undefined
 let gitRepoScanPromise: Promise<typeof GitRepoScan> | undefined
+
+const loadRefOps = () =>
+  (gitRefOpsPromise ??= import('./git-ref-ops').catch(err => {
+    gitRefOpsPromise = undefined
+    throw err
+  }))
 
 const loadReviewOps = () =>
   (gitReviewOpsPromise ??= import('./git-review-ops').catch(err => {
@@ -59,6 +67,56 @@ export function registerGitIpc({ resolveGitBinary, resolveGhBinary }: GitIpcDeps
 
   ipcMain.handle('hermes:git:baseBranchList', async (_event, repoPath) =>
     (await loadWorktreeOps()).listBaseBranches(repoPath, resolveGitBinary())
+  )
+
+  // SCM rail: branches/tags/stashes CRUD + fetch/pull. Reads degrade to
+  // empty; mutations reject so the renderer can toast a friendly message.
+  ipcMain.handle('hermes:git:tagList', async (_event, repoPath) =>
+    (await loadRefOps()).listTags(repoPath, resolveGitBinary())
+  )
+
+  ipcMain.handle('hermes:git:stashList', async (_event, repoPath) =>
+    (await loadRefOps()).listStashes(repoPath, resolveGitBinary())
+  )
+
+  ipcMain.handle('hermes:git:branchCreate', async (_event, repoPath, name, base) =>
+    (await loadRefOps()).branchCreate(repoPath, name, base, resolveGitBinary())
+  )
+
+  ipcMain.handle('hermes:git:branchRename', async (_event, repoPath, name, newName) =>
+    (await loadRefOps()).branchRename(repoPath, name, newName, resolveGitBinary())
+  )
+
+  ipcMain.handle('hermes:git:branchDelete', async (_event, repoPath, name, force) =>
+    (await loadRefOps()).branchDelete(repoPath, name, force, resolveGitBinary())
+  )
+
+  ipcMain.handle('hermes:git:tagCreate', async (_event, repoPath, name, target) =>
+    (await loadRefOps()).tagCreate(repoPath, name, target, resolveGitBinary())
+  )
+
+  ipcMain.handle('hermes:git:tagDelete', async (_event, repoPath, name) =>
+    (await loadRefOps()).tagDelete(repoPath, name, resolveGitBinary())
+  )
+
+  ipcMain.handle('hermes:git:stashCreate', async (_event, repoPath, message, includeUntracked) =>
+    (await loadRefOps()).stashCreate(repoPath, message, includeUntracked, resolveGitBinary())
+  )
+
+  ipcMain.handle('hermes:git:stashApply', async (_event, repoPath, index) =>
+    (await loadRefOps()).stashApply(repoPath, index, resolveGitBinary())
+  )
+
+  ipcMain.handle('hermes:git:stashDrop', async (_event, repoPath, index) =>
+    (await loadRefOps()).stashDrop(repoPath, index, resolveGitBinary())
+  )
+
+  ipcMain.handle('hermes:git:fetch', async (_event, repoPath, remote) =>
+    (await loadRefOps()).fetchRepo(repoPath, remote, resolveGitBinary())
+  )
+
+  ipcMain.handle('hermes:git:pull', async (_event, repoPath, rebase) =>
+    (await loadRefOps()).pullRepo(repoPath, rebase, resolveGitBinary())
   )
 
   // Compact repo status (branch, ahead/behind, change counts + files) for the

@@ -38,6 +38,7 @@ import {
   toggleReviewTreeMode,
   unstageReviewFile
 } from '@/store/review'
+import { $scmBranchesLoading, $scmStashesLoading, $scmTagsLoading, refreshScmRefs } from '@/store/scm-refs'
 import { usePortalShell } from '@/store/shell-variant'
 
 import { SidebarPanelLabel } from '../../shell/sidebar-label'
@@ -45,6 +46,7 @@ import { PaneEmptyState, RightSidebarSectionHeader } from '../index'
 
 import { ReviewFileTree } from './file-tree'
 import { ReviewHistory } from './history'
+import { ReviewScmRail } from './scm-rail'
 import { ReviewScopeRow } from './scope-row'
 import { ReviewShipBar } from './ship-bar'
 
@@ -73,6 +75,11 @@ export function ReviewPane() {
   const scope = useStore($reviewScope)
   const view = useStore($reviewView)
   const historyLoading = useStore($reviewHistoryLoading)
+  const branchesLoading = useStore($scmBranchesLoading)
+  const tagsLoading = useStore($scmTagsLoading)
+  const stashesLoading = useStore($scmStashesLoading)
+  // Any of the three SCM lists refilling spins the rail's refresh affordance.
+  const scmLoading = branchesLoading || tagsLoading || stashesLoading
   // Stage / unstage / revert and the ship bar act on the working tree, so they
   // only apply to the uncommitted scope; branch / last-turn are read-only.
   const isUncommitted = scope === 'uncommitted'
@@ -80,8 +87,9 @@ export function ReviewPane() {
   const diffSize = useReviewDiffSize()
   const selectedFile = files.find(file => file.path === selectedPath)
   const hasFiles = files.length > 0
-  // A repo (or a load that may reveal one) gets the header + scope chrome.
-  const showChrome = loading || historyLoading || isRepo
+  // A repo (or a load that may reveal one) gets the header + scope chrome; the
+  // SCM rail keeps the header (refresh button) even outside a repo.
+  const showChrome = loading || historyLoading || isRepo || view === 'scm'
   // `{ path: null }` → revert all; `{ path: '…' }` → revert one file.
   const revertingAll = revertTarget?.path == null
   // Delay the skeletons so fast loads (most project switches) just blank → content
@@ -112,7 +120,8 @@ export function ReviewPane() {
             onChange={setReviewView}
             options={[
               { id: 'changes', label: c.changes },
-              { id: 'history', label: c.history }
+              { id: 'history', label: c.history },
+              { id: 'scm', label: c.scm }
             ]}
             sizing="content"
             value={view}
@@ -161,11 +170,23 @@ export function ReviewPane() {
             <Button
               aria-label={t.rightSidebar.refreshTree}
               className={ACTION_BTN}
-              onClick={() => (view === 'history' ? void refreshReviewHistory() : void refreshReview())}
+              onClick={() => {
+                if (view === 'history') {
+                  void refreshReviewHistory()
+                } else if (view === 'scm') {
+                  void refreshScmRefs()
+                } else {
+                  void refreshReview()
+                }
+              }}
               size="icon-xs"
               variant="ghost"
             >
-              <Codicon name="refresh" size="0.8125rem" spinning={view === 'history' ? historyLoading : loading} />
+              <Codicon
+                name="refresh"
+                size="0.8125rem"
+                spinning={view === 'history' ? historyLoading : view === 'scm' ? scmLoading : loading}
+              />
             </Button>
           </Tip>
           <Button aria-label={c.close} className={ACTION_BTN} onClick={closeReview} size="icon-xs" variant="ghost">
@@ -178,6 +199,8 @@ export function ReviewPane() {
 
       {view === 'history' ? (
         <ReviewHistory />
+      ) : view === 'scm' ? (
+        <ReviewScmRail />
       ) : showChrome ? (
         hasFiles ? (
           <ReviewFileTree />

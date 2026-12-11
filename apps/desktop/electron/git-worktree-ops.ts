@@ -443,9 +443,19 @@ async function listBranches(repoPath, gitBin) {
   try {
     // Both children own cwd handles: a failed probe must still wait for its
     // sibling before the caller may remove or switch the repository directory.
+    // The commit sha rides along for the review pane's history rail, which
+    // matches ref pills against a commit's sha.
     const probes = await Promise.allSettled([
-      runGit(gitBin, ['for-each-ref', '--format=%(refname:short)', '--sort=-committerdate', 'refs/heads'], resolved),
-      runGit(gitBin, ['for-each-ref', '--format=%(refname:short)', '--sort=-committerdate', 'refs/remotes'], resolved)
+      runGit(
+        gitBin,
+        ['for-each-ref', '--format=%(refname:short)\x1f%(objectname)', '--sort=-committerdate', 'refs/heads'],
+        resolved
+      ),
+      runGit(
+        gitBin,
+        ['for-each-ref', '--format=%(refname:short)\x1f%(objectname)', '--sort=-committerdate', 'refs/remotes'],
+        resolved
+      )
     ])
 
     const [local, remote] = probes
@@ -460,40 +470,47 @@ async function listBranches(repoPath, gitBin) {
     const pathByBranch = new Map(trees.filter(tree => tree.branch).map(tree => [tree.branch, tree.path]))
     const trunk = await defaultBranch(gitBin, resolved)
 
-    const names = (out: string) =>
+    const refs = (out: string) =>
       out
         .split('\n')
         .map(line => line.trim())
         .filter(Boolean)
+        .map(line => {
+          const [name, sha] = line.split('\x1f')
 
-    const locals = names(localOut)
-    const localSet = new Set(locals)
+          return { name, sha: sha || '' }
+        })
 
-    const remotes = names(remoteOut).filter(name => {
+    const locals = refs(localOut)
+    const localSet = new Set(locals.map(ref => ref.name))
+
+    const remotes = refs(remoteOut).filter(ref => {
       // "origin/HEAD" is a symbolic alias for the default branch of the remote.
       // It is not a branch, and it shows in the list as a duplicate.
-      if (name.endsWith('/HEAD')) {
+      if (ref.name.endsWith('/HEAD')) {
         return false
       }
 
       // The user reaches a remote branch that they track locally through its
       // local head. To list both is noise, and a checkout of the
       // remote-tracking ref detaches HEAD.
-      return !localSet.has(name.slice(name.indexOf('/') + 1))
+      return !localSet.has(ref.name.slice(ref.name.indexOf('/') + 1))
     })
 
     return [
-      ...locals.map(name => ({
-        name,
-        checkedOut: pathByBranch.has(name),
-        isDefault: Boolean(trunk && name === trunk),
+      ...locals.map(ref => ({
+        name: ref.name,
+        sha: ref.sha,
+        checkedOut: pathByBranch.has(ref.name),
+        isDefault: Boolean(trunk && ref.name === trunk),
         isRemote: false,
-        worktreePath: pathByBranch.get(name) || null
+        worktreePath: pathByBranch.get(ref.name) || null
       })),
-      ...remotes.map(name => ({
+      ...remotes.map(ref => ({
         // A remote branch has no local checkout, and it cannot be the local
         // trunk. It is therefore never checked out and never the default.
-        name,
+        name: ref.name,
+        sha: ref.sha,
         checkedOut: false,
         isDefault: false,
         isRemote: true,

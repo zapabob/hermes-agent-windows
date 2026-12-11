@@ -3,6 +3,8 @@ import type {
   HermesGitBaseBranch,
   HermesGitBranch,
   HermesGitCommit,
+  HermesGitStash,
+  HermesGitTag,
   HermesGitWorktree,
   HermesRepoPullRequests,
   HermesRepoStatus,
@@ -187,6 +189,32 @@ function remoteGitVia(api: GitApi): GitBridge {
 
     baseBranchList: async repoPath =>
       (await gitGet<{ branches: HermesGitBaseBranch[] }>('base-branches', { path: repoPath })).branches,
+
+    tagList: async repoPath => (await gitGet<{ tags: HermesGitTag[] }>('tags', { path: repoPath })).tags,
+
+    stashList: async repoPath =>
+      (await gitGet<{ stashes: HermesGitStash[] }>('stashes', { path: repoPath })).stashes,
+
+    branchCreate: (repoPath, name, base) => gitPost('branch/create', { base, name, path: repoPath }),
+
+    branchRename: (repoPath, name, newName) => gitPost('branch/rename', { name, newName, path: repoPath }),
+
+    branchDelete: (repoPath, name, force) => gitPost('branch/delete', { force: force ?? false, name, path: repoPath }),
+
+    tagCreate: (repoPath, name, target) => gitPost('tag/create', { name, path: repoPath, target }),
+
+    tagDelete: (repoPath, name) => gitPost('tag/delete', { name, path: repoPath }),
+
+    stashCreate: (repoPath, message, includeUntracked) =>
+      gitPost('stash/create', { includeUntracked: includeUntracked ?? false, message, path: repoPath }),
+
+    stashApply: (repoPath, index) => gitPost('stash/apply', { index, path: repoPath }),
+
+    stashDrop: (repoPath, index) => gitPost('stash/drop', { index, path: repoPath }),
+
+    fetch: (repoPath, remote) => gitPost('fetch', { path: repoPath, remote }),
+
+    pull: (repoPath, rebase) => gitPost('pull', { path: repoPath, rebase: rebase ?? false }),
 
     repoStatus: repoPath => gitGet<HermesRepoStatus | null>('status', { path: repoPath }),
 

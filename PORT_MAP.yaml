@@ -166,6 +166,31 @@ units:
       runner suite 12 passed (one WinError 6 handle flake on first attempt, identical flake
       reproduced by the untouched test_web_git_identity.py, green on retry).
 
+  - unit: desktop-scm-rail
+    port_source: "apps/desktop/src/app/right-sidebar/review/scm-rail.tsx + store/scm-refs.ts + review history ref-filter (frozen tree)"
+    contract: "SCM rail: branches/tags/stashes lists + branch/tag/stash CRUD + fetch/pull; names validated with git's own ref grammar (check-ref-format) at the boundary, ref args option-like/whitespace-proof, stash index 0..100000; busy flag disables every rail action; ref filter Select feeds the history rail's branch/tag pills by sha"
+    upstream_owner_candidate: "apps/desktop/electron git-ref-ops.ts mapped onto the base execGit owner; renderer store scm-refs.ts onto the base review store; REST mirror onto web_git.py scm section + /api/git routes"
+    verdict: PORT
+    reason: "the frozen Windows product's review-pane SCM rail; base v1.0.0 has the review pane but no SCM rail, ref ops, or ref-filter pills"
+    status: PASS
+    evidence: >
+      ADOPTED 2026-12-12: scm-rail.tsx lifted byte-exact (655 lines, all 19 store symbols and
+      ui/icon/notify dependencies verified present), scm-refs.ts store with the frozen seq-guard
+      contract, git-ref-ops.ts mapped onto the base execGit owner with check-ref-format boundary
+      validation, 11 IPC handlers + preload methods + bridge typings (HermesGitTag/HermesGitStash,
+      HermesGitBranch.sha for ref-pill matching), desktop-git.ts REST mirror (10 routes), web_git.py
+      scm section + web_models.py (10 models) + git router (12 routes), review/index.tsx scm view
+      branch with the frozen chrome condition and three-list spinning, history.tsx ref-filter
+      Select + branch/tag pills restored verbatim, review store ReviewView 'scm' + $reviewRefFilter
+      (frozen definitions). i18n: 32 coding-group SCM keys in all nine locales + types.ts (frozen
+      ar/ja/zh-hant/zh byte-exact via git show, incl. the frozen optional local/push/checkoutBranch
+      trio; fresh en mirrors frozen; de/es/fr/ru translated). Tests: ported frozen pins
+      scm-refs.test.ts (14) + scm-rail.test.tsx (16) with the base jsdom convention, review.test.ts
+      setReviewView invariants (2), new tests/hermes_cli/test_web_git_scm_rail.py (contract pins
+      for name grammar, option-like ref args, stash-index bounds, tag/stash shapes, fetch/pull).
+      vitest review-folder + scm-refs suite green; typecheck/oxlint and the runner suite green
+      before commit (see the commit for final counts).
+
 intended_differences:
   - "vendor lock-in removals per VENDOR_DEPENDENCIES.yaml rows marked remove_lockin_target"
   - "these are excluded from raw equivalence and covered by their own tests"

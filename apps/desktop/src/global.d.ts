@@ -685,6 +685,24 @@ declare global {
           history: (repoPath: string, limit?: number) => Promise<HermesGitCommit[]>
           historyDiff: (repoPath: string, sha: string) => Promise<string>
         }
+        // SCM rail: branches/tags/stashes reads + CRUD and fetch/pull.
+        // Reads degrade to []; mutations reject so the renderer can toast.
+        tagList: (repoPath: string) => Promise<HermesGitTag[]>
+        stashList: (repoPath: string) => Promise<HermesGitStash[]>
+        branchCreate: (repoPath: string, name: string, base?: null | string) => Promise<{ ok: boolean }>
+        branchRename: (repoPath: string, name: string, newName: string) => Promise<{ ok: boolean }>
+        branchDelete: (repoPath: string, name: string, force?: boolean) => Promise<{ ok: boolean }>
+        tagCreate: (repoPath: string, name: string, target?: null | string) => Promise<{ ok: boolean }>
+        tagDelete: (repoPath: string, name: string) => Promise<{ ok: boolean }>
+        stashCreate: (
+          repoPath: string,
+          message?: null | string,
+          includeUntracked?: boolean
+        ) => Promise<{ ok: boolean }>
+        stashApply: (repoPath: string, index: number) => Promise<{ ok: boolean }>
+        stashDrop: (repoPath: string, index: number) => Promise<{ ok: boolean }>
+        fetch: (repoPath: string, remote?: null | string) => Promise<{ ok: boolean }>
+        pull: (repoPath: string, rebase?: boolean) => Promise<{ ok: boolean }>
         // Repo-first discovery: scan bounded roots for git repos (depth-capped).
         scanRepos: (
           roots: string[],
@@ -1914,6 +1932,8 @@ export interface HermesGitWorktree {
 // branch that tracks the remote one.
 export interface HermesGitBranch {
   name: string
+  // The ref's commit — the history rail matches ref pills against it.
+  sha: string
   checkedOut: boolean
   isDefault: boolean
   isRemote: boolean
@@ -1997,6 +2017,28 @@ export interface HermesGitCommit {
   author: string
   // ISO-8601 author timestamp as returned by `git log --date=iso-strict`.
   authoredAt: string
+}
+
+// One tag in the repo, newest-first. `sha` is the commit the tag points at
+// (peeled for annotated tags), so the History surface can jump to it.
+export interface HermesGitTag {
+  name: string
+  sha: string
+  shortSha: string
+  // ISO-8601 creation time as returned by `for-each-ref`.
+  date: string
+  subject: string
+}
+
+// One entry of `git stash` (the stash reflog), newest-first. `index` is the
+// `stash@{N}` number the UI passes back to apply / drop.
+export interface HermesGitStash {
+  index: number
+  id: string
+  sha: string
+  shortSha: string
+  date: string
+  message: string
 }
 
 // The branch's PR (if any) as reported by `gh pr view`.

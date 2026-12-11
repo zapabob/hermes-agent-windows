@@ -22,6 +22,7 @@ import {
   $reviewShipBusy,
   $reviewShipInfo,
   $reviewTurnBase,
+  $reviewView,
   clearReviewSelection,
   closeReview,
   commitChanges,
@@ -36,6 +37,7 @@ import {
   revealReview,
   revertReviewFile,
   selectReviewFile,
+  setReviewView,
   stageReviewFile,
   toggleReview,
   unstageReviewFile
@@ -117,6 +119,7 @@ beforeEach(() => {
   $reviewTurnBase.set({})
   $reviewScopeCwd.set(null)
   $reviewScopeTarget.set('main')
+  $reviewView.set('changes')
   $currentCwd.set('/repo')
   $busy.set(false)
   $sessionStates.set({})
@@ -469,6 +472,31 @@ describe('view state', () => {
     expect(review.list).toHaveBeenCalledTimes(1)
     expect($reviewSelectedPath.get()).toBe('target.ts')
     expect($reviewDiff.get()).toBe('target diff')
+  })
+})
+
+describe('setReviewView', () => {
+  it('stores the scm rail view without warming the history list', () => {
+    const review = stubReview({ history: vi.fn(async () => []) })
+    $reviewOpen.set(true)
+
+    setReviewView('scm')
+
+    expect($reviewView.get()).toBe('scm')
+    expect(review.history).not.toHaveBeenCalled()
+  })
+
+  it('warms the history list only for the history rail (frozen parity)', () => {
+    const review = stubReview({ history: vi.fn(async () => []) })
+    $reviewOpen.set(true)
+
+    setReviewView('changes')
+    expect($reviewView.get()).toBe('changes')
+    expect(review.history).not.toHaveBeenCalled()
+
+    setReviewView('history')
+    expect($reviewView.get()).toBe('history')
+    expect(review.history).toHaveBeenCalledWith('/repo', 50)
   })
 })
 
