@@ -2,7 +2,7 @@
   "name": "hermes",
   "productName": "Hermes",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Native desktop shell for Hermes Agent (Windows Workstation Edition).",
   "author": "zapabob and Nous Research contributors",
   "repository": {
