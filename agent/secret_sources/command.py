@@ -75,11 +75,16 @@ def _run_helper(command: str, secret_key: str, timeout_seconds: float, max_outpu
     env["HERMES_SECRET_KEY"] = secret_key
 
     try:
+        from hermes_cli._subprocess_compat import windows_hide_flags
+
         proc = subprocess.Popen(
             ["/bin/sh", "-c", command], env=env, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,  # stderr captured and DISCARDED — never inherited
             # detached-spawn: ok — awaited; a hard timeout (default 3 s) kills the whole group
             start_new_session=True,  # so the hard timeout can kill the whole group
+            # windows_hide_flags: the console-less gateway's sh child must not flash a console
+            # (CREATE_NO_WINDOW on Windows, 0 on POSIX; #54220/#56747).
+            creationflags=windows_hide_flags(),
         )
     except OSError as exc:
         _log(f"helper failed to spawn; resolving no value: errno={exc.errno}")

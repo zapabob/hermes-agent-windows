@@ -51,9 +51,14 @@ def _tts_cache_get_or_load(cache: dict[str, Any], key: str, load: Callable[[], A
 
 
 def _run_helper(cmd: list, timeout: int) -> subprocess.CompletedProcess:
+    from hermes_cli._subprocess_compat import windows_hide_flags
+
     return subprocess.run(
         cmd, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout, stdin=subprocess.DEVNULL,
         check=False,
+        # windows_hide_flags: the console-less gateway's helper child must not flash a console
+        # (CREATE_NO_WINDOW on Windows, 0 on POSIX; #54220/#56747).
+        creationflags=windows_hide_flags(),
     )
 
 

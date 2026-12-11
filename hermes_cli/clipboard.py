@@ -30,7 +30,10 @@ def _probe(argv: list, timeout: int, ok, *, missing: str | None = None) -> bool:
     """Run a text-mode probe; True when it ran and ``ok(result)`` holds.
     A missing executable logs *missing* (when given); every other failure is silent."""
     try:
-        return bool(ok(subprocess.run(argv, timeout=timeout, **_TEXT, check=False)))
+        from hermes_cli._subprocess_compat import windows_hide_flags
+
+        return bool(ok(subprocess.run(argv, timeout=timeout, **_TEXT, check=False,
+                                      creationflags=windows_hide_flags())))
     except FileNotFoundError:
         if missing:
             logger.debug(missing)
@@ -41,8 +44,11 @@ def _probe(argv: list, timeout: int, ok, *, missing: str | None = None) -> bool:
 
 def _pipe_to_file(argv: list, dest: Path) -> bool:
     """Run *argv* with stdout redirected into *dest*; True when a non-empty file resulted."""
+    from hermes_cli._subprocess_compat import windows_hide_flags
+
     with open(dest, "wb") as f:
-        subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.DEVNULL, timeout=5, check=True)
+        subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.DEVNULL, timeout=5, check=True,
+                       creationflags=windows_hide_flags())  # console-less backends must not flash PowerShell
     return _nonempty(dest)
 
 
@@ -120,8 +126,11 @@ def write_clipboard_text(text: str) -> bool:
     succeeded; callers fall back to OSC 52 on False."""
     for argv, kw in _write_clipboard_commands(text.encode("utf-8")):
         try:
+            from hermes_cli._subprocess_compat import windows_hide_flags
+
             if subprocess.run(argv, timeout=10, stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL, **kw, check=False).returncode == 0:
+                              stderr=subprocess.DEVNULL, **kw, check=False,
+                              creationflags=windows_hide_flags()).returncode == 0:
                 return True
         except (OSError, subprocess.SubprocessError):
             continue

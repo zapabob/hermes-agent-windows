@@ -723,11 +723,16 @@ class SearchMixin:
         if refusal:
             return ExecuteResult(stdout=f"rg: {refusal}", exit_code=2)
         try:
+            from hermes_cli._subprocess_compat import windows_hide_flags
+
             proc = subprocess.Popen(
                 args, cwd=cwd, env=_make_run_env(self.env.env), stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE if merge_stderr else subprocess.DEVNULL,
                 # detached-spawn: ok — awaited rg under a deadline; the group is killed on timeout or interrupt
-                start_new_session=True)
+                start_new_session=True,
+                # windows_hide_flags: the console-less gateway's rg child must not flash a console
+                # (CREATE_NO_WINDOW on Windows, 0 on POSIX; #54220/#56747).
+                creationflags=windows_hide_flags())
         except OSError as exc:
             return ExecuteResult(stdout=f"rg: {exc}", exit_code=2)
         # Record the group at spawn, as LocalEnvironment._run_bash does: rg can exit between the

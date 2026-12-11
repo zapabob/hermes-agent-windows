@@ -92,7 +92,12 @@ _MATRIX_VOICE_WAVEFORM_BINS = 30
 
 def _run_media_tool(cmd: list, *, timeout: int, text: bool = False):
     """Run ffmpeg/ffprobe with captured output and no stdin."""
-    return subprocess.run(cmd, capture_output=True, text=text, timeout=timeout, stdin=subprocess.DEVNULL, check=False)
+    from hermes_cli._subprocess_compat import windows_hide_flags
+
+    return subprocess.run(cmd, capture_output=True, text=text, timeout=timeout, stdin=subprocess.DEVNULL, check=False,
+                          # windows_hide_flags: the console-less gateway's ffmpeg child must not flash
+                          # a console (CREATE_NO_WINDOW on Windows, 0 on POSIX; #54220/#56747).
+                          creationflags=windows_hide_flags())
 
 
 def _matrix_voice_metadata_for_file(path: Path) -> dict[str, Any]:
