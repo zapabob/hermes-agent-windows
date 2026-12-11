@@ -2,6 +2,7 @@ import { hermesApiAs } from '@/api/client'
 import type {
   HermesGitBaseBranch,
   HermesGitBranch,
+  HermesGitCommit,
   HermesGitWorktree,
   HermesRepoPullRequests,
   HermesRepoStatus,
@@ -227,7 +228,18 @@ function remoteGitVia(api: GitApi): GitBridge {
       prList: (repoPath, branches, numbers) =>
         gitPost<HermesRepoPullRequests>('review/pr-list', { branches, numbers: numbers ?? [], path: repoPath }),
 
-      createPr: repoPath => gitPost('review/create-pr', { path: repoPath })
+      createPr: repoPath => gitPost('review/create-pr', { path: repoPath }),
+
+      history: async (repoPath, limit) =>
+        (
+          await gitGet<{ commits: HermesGitCommit[] }>('review/history', {
+            limit: limit === undefined ? undefined : String(limit),
+            path: repoPath
+          })
+        ).commits,
+
+      historyDiff: async (repoPath, sha) =>
+        (await gitGet<{ diff: string }>('review/history-diff', { path: repoPath, sha })).diff
     },
 
     // Host owns `desktop.repo_scan_roots` and crawls its own disk via

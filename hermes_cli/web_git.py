@@ -366,6 +366,75 @@ def file_diff_vs_head(cwd: str, file_path: str) -> str:
     return _all_add_diff(cwd, file_path) if status.strip().startswith("??") else ""
 
 
+# Bounds for the review pane's history rail (ported from the frozen Windows
+# tree's reviewHistory): NaN/0/negative fall back to the default, larger asks
+# are capped so a renderer bug can't walk the whole history.
+_HISTORY_LIMIT_DEFAULT = 50
+_HISTORY_LIMIT_MAX = 100
+
+
+def _history_limit(value: int | None) -> int:
+    try:
+        return max(1, min(_HISTORY_LIMIT_MAX, int(value or _HISTORY_LIMIT_DEFAULT)))
+    except (TypeError, ValueError):
+        return _HISTORY_LIMIT_DEFAULT
+
+
+def _commit_id(value: str) -> bool:
+    """Only accept object ids returned by the history list, never arbitrary refs."""
+    return bool(re.fullmatch(r"[0-9a-fA-F]{7,64}", str(value or "")))
+
+
+def review_history(cwd: str, limit: int | None = None) -> list[dict]:
+    """Compact, bounded commit history for the Desktop review pane."""
+    if not _is_dir(cwd):
+        return []
+
+    code, raw, _ = _git(
+        cwd,
+        [
+            "log",
+            f"--max-count={_history_limit(limit)}",
+            "--date=iso-strict",
+            "--format=%H%x1f%h%x1f%P%x1f%an%x1f%aI%x1f%s%x1e",
+        ],
+    )
+    if code != 0:
+        return []
+
+    commits = []
+    for raw_record in raw.split("\x1e"):
+        # `git log` appends a physical line ending after each format record.
+        # Remove only that delimiter before validating the following SHA.
+        record = raw_record.lstrip("\r\n")
+        if not record:
+            continue
+        fields = record.split("\x1f")
+        if len(fields) != 6:
+            continue
+        sha, short_sha, parents, author, authored_at, subject = fields
+        if not _commit_id(sha) or not short_sha or not authored_at:
+            continue
+        commits.append(
+            {
+                "sha": sha,
+                "shortSha": short_sha,
+                "parents": [parent for parent in parents.split() if _commit_id(parent)],
+                "author": author,
+                "authoredAt": authored_at,
+                "subject": subject,
+            }
+        )
+    return commits
+
+
+def review_history_diff(cwd: str, sha: str) -> str:
+    """Read a selected commit's unified diff; reject arbitrary revision expressions."""
+    if not _is_dir(cwd) or not _commit_id(sha):
+        return ""
+    return _git_out(cwd, ["show", "--format=", "--find-renames", "--find-copies", "--no-ext-diff", sha, "--"])
+
+
 def review_stage(cwd: str, file_path: str | None) -> dict:
     _git_ok(cwd, ["add", "--", file_path] if file_path else ["add", "-A"])
     return {"ok": True}

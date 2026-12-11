@@ -579,7 +579,9 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
       shipInfo: repoPath => ipcRenderer.invoke('hermes:git:review:shipInfo', repoPath),
       prList: (repoPath, branches, numbers) =>
         ipcRenderer.invoke('hermes:git:review:prList', repoPath, branches, numbers),
-      createPr: repoPath => ipcRenderer.invoke('hermes:git:review:createPr', repoPath)
+      createPr: repoPath => ipcRenderer.invoke('hermes:git:review:createPr', repoPath),
+      history: (repoPath, limit) => ipcRenderer.invoke('hermes:git:review:history', repoPath, limit),
+      historyDiff: (repoPath, sha) => ipcRenderer.invoke('hermes:git:review:historyDiff', repoPath, sha)
     }
   },
   terminal: {

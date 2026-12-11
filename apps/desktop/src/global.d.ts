@@ -679,6 +679,11 @@ declare global {
           // one `pr view` per checkout.
           prList: (repoPath: string, branches: string[], numbers?: number[]) => Promise<HermesRepoPullRequests>
           createPr: (repoPath: string) => Promise<{ url: string }>
+          // Read-only commit history for the review pane's history rail.
+          // Bounded by the electron side (limit defaults/caps there), so a
+          // renderer bug can't walk the whole history.
+          history: (repoPath: string, limit?: number) => Promise<HermesGitCommit[]>
+          historyDiff: (repoPath: string, sha: string) => Promise<string>
         }
         // Repo-first discovery: scan bounded roots for git repos (depth-capped).
         scanRepos: (
@@ -1979,6 +1984,19 @@ export interface HermesReviewList {
   // The resolved base ref the scope diffed against (branch merge-base / turn
   // baseline), or null for the uncommitted scope.
   base: null | string
+}
+
+// A compact, stable commit record for the Desktop history surface. Full diffs
+// are fetched only after selection, so opening a long-lived repository remains
+// bounded.
+export interface HermesGitCommit {
+  sha: string
+  shortSha: string
+  parents: string[]
+  subject: string
+  author: string
+  // ISO-8601 author timestamp as returned by `git log --date=iso-strict`.
+  authoredAt: string
 }
 
 // The branch's PR (if any) as reported by `gh pr view`.

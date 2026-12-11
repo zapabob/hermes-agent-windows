@@ -2,7 +2,7 @@ import { atom, computed } from 'nanostores'
 
 import { togglePaneReveal } from '@/components/pane-shell'
 import { isNarrowViewport, isPaneVisible, revealTreePane } from '@/components/pane-shell/tree/store'
-import type { HermesReviewFile, HermesReviewScope, HermesReviewShipInfo } from '@/global'
+import type { HermesGitCommit, HermesReviewFile, HermesReviewScope, HermesReviewShipInfo } from '@/global'
 import { desktopGit } from '@/lib/desktop-git'
 import { isExcludedPath } from '@/lib/excluded-paths'
 import { requestOneShot } from '@/lib/oneshot'
@@ -35,6 +35,7 @@ const COMMIT_DEFAULT_KEY = 'hermes.desktop.reviewCommitDefault'
 const TREE_MODE_KEY = 'hermes.desktop.reviewTreeMode'
 const SCOPE_KEY = 'hermes.desktop.reviewScope'
 const SELECTED_KEY = 'hermes.desktop.reviewSelectedPath'
+const VIEW_KEY = 'hermes.desktop.reviewView'
 const REVIEW_REFRESH_DEBOUNCE_MS = 100
 const SHIP_INFO_STALE_MS = 30_000
 
@@ -135,6 +136,24 @@ export const $reviewSelectedPath = persistentAtom<null | string>(SELECTED_KEY, n
 export const $reviewDiff = atom<null | string>(null)
 export const $reviewDiffLoading = atom(false)
 
+// Which surface the pane body shows: the changed-file list or the read-only
+// commit history rail. Persisted like the tree-mode toggle.
+export type ReviewView = 'changes' | 'history'
+
+export const $reviewView = persistentAtom<ReviewView>(VIEW_KEY, 'changes', {
+  decode: raw => (raw === 'history' ? 'history' : 'changes'),
+  encode: value => value
+})
+
+// Commit history for the history rail. List + selected-commit diff follow the
+// same bounded "re-probe on structural edges" model as the file list: the list
+// refreshes with the pane, the diff only after a row is clicked.
+export const $reviewHistory = atom<HermesGitCommit[]>([])
+export const $reviewHistoryLoading = atom(false)
+export const $reviewSelectedCommit = atom<null | string>(null)
+export const $reviewHistoryDiff = atom<null | string>(null)
+export const $reviewHistoryDiffLoading = atom(false)
+
 // Ship state: gh availability + this branch's PR, and a busy flag for the
 // commit/push/PR action bar (disables buttons + shows progress).
 export const $reviewShipInfo = atom<HermesReviewShipInfo>({ ghReady: false, pr: null })
@@ -163,6 +182,7 @@ type ReviewBridge = NonNullable<NonNullable<NonNullable<Window['hermesDesktop']>
 let reviewRefreshSeq = 0
 let reviewRefreshTimer: ReturnType<typeof setTimeout> | null = null
 let reviewSelectionSeq = 0
+let historyRefreshSeq = 0
 let shipInfoSeq = 0
 let shipInfoLastCheckedAt = 0
 
@@ -285,7 +305,7 @@ function scheduleReviewRefresh(): void {
 
   reviewRefreshTimer = setTimeout(() => {
     reviewRefreshTimer = null
-    void refreshReview()
+    refreshActiveReviewView()
   }, REVIEW_REFRESH_DEBOUNCE_MS)
 }
 
@@ -334,6 +354,97 @@ export function clearReviewSelection(): void {
   $reviewDiffLoading.set(false)
 }
 
+export async function refreshReviewHistory(): Promise<void> {
+  const ctx = reviewCtx()
+  const seq = (historyRefreshSeq += 1)
+
+  if (!$reviewOpen.get() || !ctx) {
+    $reviewHistory.set([])
+
+    if (seq === historyRefreshSeq) {
+      $reviewHistoryLoading.set(false)
+    }
+
+    return
+  }
+
+  $reviewHistoryLoading.set(true)
+
+  try {
+    const commits = await ctx.review.history(ctx.cwd, 50)
+
+    if (seq !== historyRefreshSeq || repoCwd() !== ctx.cwd) {
+      return
+    }
+
+    $reviewHistory.set(commits)
+
+    if ($reviewSelectedCommit.get() && !commits.some(commit => commit.sha === $reviewSelectedCommit.get())) {
+      clearReviewCommitSelection()
+    }
+  } catch {
+    if (seq === historyRefreshSeq) {
+      $reviewHistory.set([])
+    }
+  } finally {
+    if (seq === historyRefreshSeq) {
+      $reviewHistoryLoading.set(false)
+    }
+  }
+}
+
+export async function selectReviewCommit(commit: HermesGitCommit): Promise<void> {
+  $reviewSelectedCommit.set(commit.sha)
+
+  const ctx = reviewCtx()
+
+  if (!ctx) {
+    $reviewHistoryDiff.set(null)
+
+    return
+  }
+
+  $reviewHistoryDiffLoading.set(true)
+
+  try {
+    const diff = await ctx.review.historyDiff(ctx.cwd, commit.sha)
+
+    if ($reviewSelectedCommit.get() === commit.sha) {
+      $reviewHistoryDiff.set(diff || '')
+    }
+  } catch {
+    if ($reviewSelectedCommit.get() === commit.sha) {
+      $reviewHistoryDiff.set('')
+    }
+  } finally {
+    if ($reviewSelectedCommit.get() === commit.sha) {
+      $reviewHistoryDiffLoading.set(false)
+    }
+  }
+}
+
+export function clearReviewCommitSelection(): void {
+  $reviewSelectedCommit.set(null)
+  $reviewHistoryDiff.set(null)
+  $reviewHistoryDiffLoading.set(false)
+}
+
+export function setReviewView(view: ReviewView): void {
+  $reviewView.set(view)
+
+  if (view === 'history') {
+    void refreshReviewHistory()
+  }
+}
+
+function refreshActiveReviewView(): void {
+  if ($reviewView.get() === 'history') {
+    void refreshReviewHistory()
+  } else {
+    void refreshReview()
+  }
+}
+
 // ── View state ───────────────────────────────────────────────────────────────
 
 export async function refreshShipInfo(): Promise<void> {
@@ -375,7 +486,7 @@ export function openReview(scopeCwd: null | string = null, scopeTarget = 'main')
   $reviewScopeTarget.set(scopeTarget.trim() || 'main')
   $reviewOpen.set(true)
   recordFeatureUse('review_pane')
-  void refreshReview()
+  refreshActiveReviewView()
   void refreshShipInfo()
 }
 
@@ -385,6 +496,7 @@ export function closeReview(): void {
   $reviewScopeCwd.set(null)
   $reviewScopeTarget.set('main')
   clearReviewSelection()
+  clearReviewCommitSelection()
 }
 
 export function toggleReview(scopeCwd: null | string = null, scopeTarget = 'main'): void {
@@ -495,6 +607,7 @@ export async function openReviewForPath(
 // working tree changed). A failure is swallowed by the caller's notify wrapper.
 async function afterMutation(): Promise<void> {
   await refreshReview()
+  void refreshReviewHistory()
   void refreshRepoStatus(repoCwd())
 
   const selected = $reviewSelectedPath.get()
@@ -582,6 +695,7 @@ export async function commitChanges(message: string, opts: { push?: boolean } = 
   await runShip(async () => {
     await ctx.review.commit(ctx.cwd, message.trim(), Boolean(opts.push))
     await refreshReview()
+    void refreshReviewHistory()
     void refreshRepoStatus(repoCwd())
     void refreshShipInfo()
   })
@@ -756,8 +870,11 @@ $sessionStates.subscribe(states => {
 function onReviewRepoMoved(): void {
   if ($reviewOpen.get()) {
     clearReviewSelection()
+    clearReviewCommitSelection()
     $reviewFiles.set([])
+    $reviewHistory.set([])
     $reviewLoading.set(true)
+    $reviewHistoryLoading.set(true)
     scheduleReviewRefresh()
     void refreshShipInfo()
   }

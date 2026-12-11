@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { DiffCount } from '@/components/ui/diff-count'
+import { SegmentedControl } from '@/components/ui/segmented-control'
 import { Tip } from '@/components/ui/tooltip'
 import { useDelayedTrue } from '@/hooks/use-delayed-true'
 import { useI18n } from '@/i18n'
@@ -17,18 +18,22 @@ import {
   $reviewDiff,
   $reviewDiffLoading,
   $reviewFiles,
+  $reviewHistoryLoading,
   $reviewIsRepo,
   $reviewLoading,
   $reviewRevertTarget,
   $reviewScope,
   $reviewSelectedPath,
   $reviewTreeMode,
+  $reviewView,
   cancelRevert,
   clearReviewSelection,
   closeReview,
   confirmRevert,
   refreshReview,
+  refreshReviewHistory,
   requestRevert,
+  setReviewView,
   stageReviewFile,
   toggleReviewTreeMode,
   unstageReviewFile
@@ -39,6 +44,7 @@ import { SidebarPanelLabel } from '../../shell/sidebar-label'
 import { PaneEmptyState, RightSidebarSectionHeader } from '../index'
 
 import { ReviewFileTree } from './file-tree'
+import { ReviewHistory } from './history'
 import { ReviewScopeRow } from './scope-row'
 import { ReviewShipBar } from './ship-bar'
 
@@ -65,6 +71,8 @@ export function ReviewPane() {
   const revertTarget = useStore($reviewRevertTarget)
   const treeMode = useStore($reviewTreeMode)
   const scope = useStore($reviewScope)
+  const view = useStore($reviewView)
+  const historyLoading = useStore($reviewHistoryLoading)
   // Stage / unstage / revert and the ship bar act on the working tree, so they
   // only apply to the uncommitted scope; branch / last-turn are read-only.
   const isUncommitted = scope === 'uncommitted'
@@ -73,7 +81,7 @@ export function ReviewPane() {
   const selectedFile = files.find(file => file.path === selectedPath)
   const hasFiles = files.length > 0
   // A repo (or a load that may reveal one) gets the header + scope chrome.
-  const showChrome = loading || isRepo
+  const showChrome = loading || historyLoading || isRepo
   // `{ path: null }` → revert all; `{ path: '…' }` → revert one file.
   const revertingAll = revertTarget?.path == null
   // Delay the skeletons so fast loads (most project switches) just blank → content
@@ -99,51 +107,65 @@ export function ReviewPane() {
                 says "review", so the zone header hides it (styles.css). */}
             <SidebarPanelLabel data-pane-self-label="">{c.review}</SidebarPanelLabel>
           </div>
-          <Tip label={treeMode === 'tree' ? c.viewAsList : c.viewAsTree}>
-            <Button
-              aria-label={treeMode === 'tree' ? c.viewAsList : c.viewAsTree}
-              className={ACTION_BTN}
-              disabled={!hasFiles}
-              onClick={toggleReviewTreeMode}
-              size="icon-xs"
-              variant="ghost"
-            >
-              <Codicon name={treeMode === 'tree' ? 'list-flat' : 'list-tree'} size="0.8125rem" />
-            </Button>
-          </Tip>
-          <Tip label={c.stageAll}>
-            <Button
-              aria-label={c.stageAll}
-              className={ACTION_BTN}
-              disabled={!hasFiles || !isUncommitted}
-              onClick={() => void stageReviewFile(null).catch(err => notifyError(err, c.stageAll))}
-              size="icon-xs"
-              variant="ghost"
-            >
-              <Codicon name="add" size="0.8125rem" />
-            </Button>
-          </Tip>
-          <Tip label={c.revertAll}>
-            <Button
-              aria-label={c.revertAll}
-              className={ACTION_BTN}
-              disabled={!hasFiles || !isUncommitted}
-              onClick={() => requestRevert(null)}
-              size="icon-xs"
-              variant="ghost"
-            >
-              <Codicon name="discard" size="0.8125rem" />
-            </Button>
-          </Tip>
+          <SegmentedControl
+            className="mr-1"
+            onChange={setReviewView}
+            options={[
+              { id: 'changes', label: c.changes },
+              { id: 'history', label: c.history }
+            ]}
+            sizing="content"
+            value={view}
+          />
+          {view === 'changes' && (
+            <>
+              <Tip label={treeMode === 'tree' ? c.viewAsList : c.viewAsTree}>
+                <Button
+                  aria-label={treeMode === 'tree' ? c.viewAsList : c.viewAsTree}
+                  className={ACTION_BTN}
+                  disabled={!hasFiles}
+                  onClick={toggleReviewTreeMode}
+                  size="icon-xs"
+                  variant="ghost"
+                >
+                  <Codicon name={treeMode === 'tree' ? 'list-flat' : 'list-tree'} size="0.8125rem" />
+                </Button>
+              </Tip>
+              <Tip label={c.stageAll}>
+                <Button
+                  aria-label={c.stageAll}
+                  className={ACTION_BTN}
+                  disabled={!hasFiles || !isUncommitted}
+                  onClick={() => void stageReviewFile(null).catch(err => notifyError(err, c.stageAll))}
+                  size="icon-xs"
+                  variant="ghost"
+                >
+                  <Codicon name="add" size="0.8125rem" />
+                </Button>
+              </Tip>
+              <Tip label={c.revertAll}>
+                <Button
+                  aria-label={c.revertAll}
+                  className={ACTION_BTN}
+                  disabled={!hasFiles || !isUncommitted}
+                  onClick={() => requestRevert(null)}
+                  size="icon-xs"
+                  variant="ghost"
+                >
+                  <Codicon name="discard" size="0.8125rem" />
+                </Button>
+              </Tip>
+            </>
+          )}
           <Tip label={t.rightSidebar.refreshTree}>
             <Button
               aria-label={t.rightSidebar.refreshTree}
               className={ACTION_BTN}
-              onClick={() => void refreshReview()}
+              onClick={() => (view === 'history' ? void refreshReviewHistory() : void refreshReview())}
               size="icon-xs"
               variant="ghost"
             >
-              <Codicon name="refresh" size="0.8125rem" spinning={loading} />
+              <Codicon name="refresh" size="0.8125rem" spinning={view === 'history' ? historyLoading : loading} />
             </Button>
           </Tip>
           <Button aria-label={c.close} className={ACTION_BTN} onClick={closeReview} size="icon-xs" variant="ghost">
@@ -152,9 +174,11 @@ export function ReviewPane() {
         </RightSidebarSectionHeader>
       )}
 
-      {showChrome && <ReviewScopeRow />}
+      {showChrome && view === 'changes' && <ReviewScopeRow />}
 
-      {showChrome ? (
+      {view === 'history' ? (
+        <ReviewHistory />
+      ) : showChrome ? (
         hasFiles ? (
           <ReviewFileTree />
         ) : showTreeSkeleton ? (
@@ -170,7 +194,7 @@ export function ReviewPane() {
       )}
 
       {/* Selected file's diff — reuses the shiki-highlighted FileDiffPanel. */}
-      {selectedFile && (
+      {view === 'changes' && selectedFile && (
         <div
           className={cn('flex flex-col border-t border-(--ui-stroke-secondary)', diffSize)}
           data-slot="review-diff"
@@ -224,7 +248,7 @@ export function ReviewPane() {
         </div>
       )}
 
-      <ReviewShipBar />
+      {view === 'changes' && <ReviewShipBar />}
 
       <ConfirmDialog
         confirmLabel={revertingAll ? c.revertAll : c.revert}

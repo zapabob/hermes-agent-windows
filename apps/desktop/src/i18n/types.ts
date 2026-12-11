@@ -3316,6 +3316,10 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
       noChanges: string
       notRepo: string
       noDiff: string
+      changes: string
+      history: string
+      commitHistory: string
+      noHistory: string
       scopeUncommitted: string
       scopeBranch: string
       scopeLastTurn: string

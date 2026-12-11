@@ -140,6 +140,32 @@ units:
     status: PASS
     evidence: "VERIFIED 2026-12-10 (goal-74a6e235): base core import survey clean — no irodori/voicevox/vrchat/heygen/unity references in run_agent.py, cli.py, toolsets.py, model_tools.py, hermes_state.py, hermes_constants.py, tools/, agent/, gateway/; frozen surfaces live at the edge (plugins/irodori_tts, docs/vrchat_*, _docs/*, private restore); core independence re-proven at HEAD f8f60b8833a by re-running tests/hermes_cli/test_vendor_independent_contracts.py — 5 passed, 0 failed (LOGS/G5_XR_VOICE_CORE_INDEPENDENCE_20261210_1347.txt, win32, TZ=UTC, provider env cleared, isolated HERMES_HOME); capabilities stay at the plugin/skill edge, opt-in transport is the operator's choice, no core port required"
 
+  - unit: desktop-history-rail-ui
+    port_source: "apps/desktop/src/app/right-sidebar/review/{history,history-graph,history-graph-canvas} + store/review.ts history slice + scm-refs-free trim (frozen tree)"
+    contract: "read-only commit rail: bounded 50/100 history window, selected-commit diff fetched only on click, deterministic lane graph, stale-result seq guards, repo-move clears both lists"
+    upstream_owner_candidate: "apps/desktop/electron git-review-ops reviewHistory/reviewHistoryDiff (adopted 2026-12-10, unit desktop-git-review); renderer slice mapped onto the existing review store, REST mirror onto the existing /api/git review routes"
+    verdict: PORT
+    reason: "the frozen Windows product's review-pane history rail; base v1.0.0 has the IPC contracts but no renderer, bridge typing, or REST mirror"
+    status: PASS
+    evidence: >
+      ADOPTED 2026-12-11: renderer UI (history.tsx trimmed of the ref-filter Select and
+      branch/tag pills, which read $scmBranches/$scmTags and belong to the scm-rail unit),
+      history-graph.ts + canvas verbatim, review-store view switcher (changes|history, persisted
+      hermes.desktop.reviewView) + history atoms/functions with the base store's seq-guard
+      conventions, global.d.ts HermesGitCommit + bridge methods, preload exposure of the two
+      adopted IPC channels, desktop-git.ts remote mirror (GET /api/git/review/history,
+      /api/git/review/history-diff), web_git.review_history/review_history_diff ported with the
+      frozen bounds contract + the two thin routes. i18n: changes/history/commitHistory/noHistory
+      in all nine locales (frozen ar/ja/zh-hant/zh values lifted byte-exact via git show; fresh
+      en/de/es/fr/ru translations). Tests: ported frozen pins history.test.tsx (3),
+      history-graph.test.ts (6), history-graph-canvas.test.tsx (4) plus new
+      tests/hermes_cli/test_web_git_review_history.py (12: bounded list shape, limit
+      fallback/cap, non-repo degradation, listed-sha diff, arbitrary-revision refusal).
+      vitest 4 files 19/19 passed (incl. the pre-existing index.test.tsx header-gating
+      regressions), typecheck clean, oxlint 0 warnings/errors on the seven touched files,
+      runner suite 12 passed (one WinError 6 handle flake on first attempt, identical flake
+      reproduced by the untouched test_web_git_identity.py, green on retry).
+
 intended_differences:
   - "vendor lock-in removals per VENDOR_DEPENDENCIES.yaml rows marked remove_lockin_target"
   - "these are excluded from raw equivalence and covered by their own tests"
