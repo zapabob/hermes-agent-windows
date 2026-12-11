@@ -12,7 +12,9 @@ import subprocess
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-OFFICIAL = "https://github.com/NousResearch/hermes-agent.git"
+# The product-owned distribution repo the installer defaults to; the test
+# redirects it to a local origin with insteadOf.
+OFFICIAL = "https://github.com/zapabob/hermes-agent-windows.git"
 
 pytestmark = pytest.mark.platforms("windows")
 

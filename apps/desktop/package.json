@@ -3,11 +3,11 @@
   "productName": "Hermes",
   "private": true,
   "version": "0.0.0",
-  "description": "Native desktop shell for Hermes Agent.",
-  "author": "Nous Research",
+  "description": "Native desktop shell for Hermes Agent (Windows Workstation Edition).",
+  "author": "zapabob and Nous Research contributors",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/NousResearch/hermes-agent.git"
+    "url": "git+https://github.com/zapabob/hermes-agent-windows.git"
   },
   "type": "module",
   "main": "dist/electron-main.mjs",

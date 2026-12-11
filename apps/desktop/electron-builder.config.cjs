@@ -62,7 +62,10 @@ const channelRequest = channelBuildRequest()
 
 /** @typedef {import("app-builder-lib").Configuration} Configuration */
 
-const [owner, repo] = (process.env.GITHUB_REPOSITORY || 'NousResearch/hermes-agent').split('/')
+// The install/update package source: this fork's Windows distribution repo.
+// CI releases override via GITHUB_REPOSITORY; the default keeps local builds
+// publishing to the same product-owned channel.
+const [owner, repo] = (process.env.GITHUB_REPOSITORY || 'zapabob/hermes-agent-windows').split('/')
 if (!owner || !repo) {
   throw new Error(`invalid GITHUB_REPOSITORY ${process.env.GITHUB_REPOSITORY}`)
 }

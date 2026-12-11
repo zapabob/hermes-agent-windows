@@ -8,7 +8,8 @@ from urllib.parse import quote
 
 from scripts.releases import r2, semver, stable, versioning
 
-DEFAULT_REPO = "NousResearch/hermes-agent"
+# The product-owned distribution repo this fork ships install/update packages from.
+DEFAULT_REPO = "zapabob/hermes-agent-windows"
 
 _ASSET_RE = re.compile(
     r"^(?P<app>HermesBundled|HermesLight)-(?P<version>[^-]+)"

@@ -229,7 +229,9 @@ function downloadInstallScript(ref, destPath) {
   // install, the branch for an existing checkout or a non-git fallback stamp
   // (never the all-zero placeholder, which is not a real GitHub commit).
   const scriptName = installScriptName()
-  const url = `https://raw.githubusercontent.com/NousResearch/hermes-agent/${ref}/scripts/${scriptName}`
+  // The product-owned distribution repo (matches the build's GITHUB_REPOSITORY
+  // default in electron-builder.config.cjs), not the upstream project repo.
+  const url = `https://raw.githubusercontent.com/zapabob/hermes-agent-windows/${ref}/scripts/${scriptName}`
 
   return new Promise((resolve, reject) => {
     fs.mkdirSync(path.dirname(destPath), { recursive: true })
