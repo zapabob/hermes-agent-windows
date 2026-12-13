@@ -169,3 +169,20 @@ def test_managed_environment_strips_verbatim_prefix_from_git_path(tmp_path, monk
     built = env_module.managed_environment(tmp_path / "venv", python=py, cache=tmp_path / "cache")
     assert r"\\?\\" not in built.env["PATH"]
     assert built.env["PATH"].split(os.pathsep)[0].replace("/", "\\") == r"\\server\share\git\cmd"
+
+
+def test_git_utilities_cannot_replace_the_native_windows_linker(tmp_path, monkeypatch):
+    _, py = _stub_toolchain(tmp_path, monkeypatch)
+    cmd, tools = _install_fake_git_store(tmp_path, monkeypatch)
+    (Path(tools) / "link.exe").touch()
+    compiler = tmp_path / "compiler"
+    compiler.mkdir()
+    (compiler / "cl.exe").touch()
+    (compiler / "link.exe").touch()
+    monkeypatch.setenv("PATH", os.pathsep.join([tools, str(compiler)]))
+
+    build = env_module.managed_environment(tmp_path / "venv", python=py, cache=tmp_path / "cache")
+    parts = build.env["PATH"].split(os.pathsep)
+    assert parts[0] == cmd
+    assert parts.index(str(compiler)) < parts.index(tools)
+    assert parts.count(tools) == 1

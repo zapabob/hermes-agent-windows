@@ -363,7 +363,12 @@ def _prepend_installed_git(build_env: dict[str, str], *, explicit_env: bool) -> 
             ordered.append(entry)
     rest = [entry for entry in existing.split(os.pathsep)
             if entry and os.path.normcase(entry) not in seen]
-    build_env[key] = os.pathsep.join([*ordered, *rest])
+    # Git for Windows also ships GNU link.exe. It cannot link a native
+    # Python extension. Keep git.exe first but let the toolchain resolve
+    # link.exe before the optional MSYS utilities.
+    utilities = [entry for entry in ordered if (Path(entry) / "link.exe").is_file()]
+    git_dirs = [entry for entry in ordered if entry not in utilities]
+    build_env[key] = os.pathsep.join([*git_dirs, *rest, *utilities])
 
 
 def managed_environment(destination: Path, *, python: Path | None = None,
