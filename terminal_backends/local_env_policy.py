@@ -644,28 +644,31 @@ def strip_profile_gate_env(env: dict) -> dict:
 def _plugin_terminal_env_strip_keys() -> frozenset:
     """Credential env keys owned by plugin-registered terminal backends or declared by provider
     profiles (``secret_env_vars``) (Tier-1: stripped from every spawned subprocess). Computed at
-    call time because plugins register after import; fail-soft to empty."""
-    try:
-        from agent.terminal_env_registry import plugin_strip_env_keys
+    call time because plugins register after import. An unreadable declaration stops the spawn."""
+    from agent.terminal_env_registry import plugin_strip_env_keys
 
-        return plugin_strip_env_keys() | _provider_profile_secret_env()
-    except Exception:
-        return _provider_profile_secret_env()
+    return plugin_strip_env_keys() | _provider_profile_secret_env()
 
 
 def _provider_profile_secret_env() -> frozenset:
-    """``secret_env_vars`` declared by the provider profiles registered so far (Tier 1). Read from
-    the live registry only: a scrub never triggers provider discovery. Fail-soft to empty."""
+    """Read only registered profiles so environment construction never triggers discovery."""
     providers_mod = sys.modules.get("providers")
     if providers_mod is None:
         return frozenset()
     try:
         profiles = (providers_mod.list_providers() if providers_mod._discovered
                     else list(providers_mod._REGISTRY.values()))
-        return frozenset(str(name) for p in profiles for name in (getattr(p, "secret_env_vars", ()) or ()) if name)
+        keys = set()
+        for profile in profiles:
+            declared = getattr(profile, "secret_env_vars", ())
+            if not isinstance(declared, (set, frozenset, list, tuple)) or any(
+                not isinstance(name, str) or not name or name != name.strip() for name in declared
+            ):
+                raise ValueError("Invalid environment declaration")
+            keys.update(declared)
+        return frozenset(keys)
     except Exception:
-        logger.warning("Could not read provider-declared secret_env_vars", exc_info=True)
-        return frozenset()
+        raise RuntimeError("Cannot resolve provider environment policy") from None
 
 
 # Tier-1 secrets: stripped from EVERY spawned subprocess even under inherit_credentials

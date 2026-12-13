@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import os
 import secrets
 import subprocess
 import sys
@@ -20,7 +21,7 @@ from hermes_cli._subprocess_compat import (
     windows_detach_flags_without_breakaway,
     windows_hide_flags,
 )
-from terminal_backends.local import hermes_subprocess_env
+from terminal_backends.local import utility_subprocess_env
 
 from .service import SecurityService
 from .watch_state import (
@@ -88,7 +89,9 @@ def _stop_legacy_watcher(root: Path) -> str | None:
 
 
 def _spawn_watcher(argv: list[str], root: Path) -> subprocess.Popen[bytes]:
-    child_env = hermes_subprocess_env(inherit_credentials=False)
+    child_env = utility_subprocess_env()
+    if os.environ.get("CLAMAV_DATABASE_DIR"):
+        child_env["CLAMAV_DATABASE_DIR"] = os.environ["CLAMAV_DATABASE_DIR"]
     child_env["HERMES_HOME"] = str(root.parent.resolve())
     flags = windows_detach_flags() | windows_hide_flags()
     try:

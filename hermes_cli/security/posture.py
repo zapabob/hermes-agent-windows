@@ -13,6 +13,8 @@ from typing import Any
 
 import psutil
 
+from terminal_backends.local import utility_subprocess_env
+
 
 _SEVERITY_RANK = {
     "info": 0,
@@ -444,6 +446,8 @@ def _run_powershell_json(script: str) -> object | None:
     try:
         completed = subprocess.run(
             [shell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+            env=utility_subprocess_env(),
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             check=False,
             encoding="utf-8",

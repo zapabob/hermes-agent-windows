@@ -14,6 +14,7 @@ from typing import Dict
 
 from agent.runtime_cwd import process_cwd, scope_terminal_cwd
 from agent.turn_lineage import mark_turn_child_env
+from terminal_backends.local import _scrub_credentials, utility_subprocess_env
 from terminal_backends.workspace_paths import _TERMINAL_CWD_SENTINELS, _registered_task_cwd_override
 from tools.terminal_tool import tool_session_cwd
 
@@ -121,6 +122,8 @@ def _scrub_child_env(source_env, is_passthrough=None, is_windows=None, toolchain
         for key in (DELEGATED_CHILD_ENV_MARKER, "HERMES_KANBAN_DB", "HERMES_KANBAN_BOARD"):
             if key in scoped:
                 scrubbed[key] = scoped[key]
+    # Re-evaluate ownership at spawn time, after scoped settings and client tools are merged.
+    _scrub_credentials(scrubbed, inherit_credentials=False)
     return delegated_child_subprocess_env(scrubbed)
 
 
@@ -221,13 +224,12 @@ def _cache_probe_result(cache: dict, key: str, value):
 
 
 def _probe_python(python_path: str, code: str, *, text: bool = False):
-    """Run ``python_path -c code``; None if missing, unspawnable, or past the 5s timeout."""
+    """Run ``python_path -I -c code``; None if missing, unspawnable, or past the 5s timeout."""
     try:
-        from agent.delegation_context import delegated_child_subprocess_env
         return subprocess.run(
-            [python_path, "-c", code], timeout=5, capture_output=True, text=text,
+            [python_path, "-I", "-c", code], timeout=5, capture_output=True, text=text,
             creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
-            stdin=subprocess.DEVNULL, env=delegated_child_subprocess_env(),
+            stdin=subprocess.DEVNULL, env=utility_subprocess_env(),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired, subprocess.SubprocessError):

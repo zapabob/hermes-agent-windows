@@ -79,7 +79,13 @@ def plugin_strip_env_keys() -> frozenset:
             all_providers.extend(scoped.values())
     for provider in all_providers:
         try:
-            keys.update(provider.strip_env_keys)
+            declared = provider.strip_env_keys
+            if not isinstance(declared, (set, frozenset, list, tuple)) or any(
+                not isinstance(name, str) or not name or name != name.strip() for name in declared
+            ):
+                raise ValueError("Invalid environment declaration")
+            keys.update(declared)
         except Exception:
-            logger.debug("Terminal environment provider strip_env_keys raised", exc_info=True)
+            # A broken extension must not silently opt its settings into newly spawned tools.
+            raise RuntimeError("Cannot resolve terminal provider environment policy") from None
     return frozenset(keys)

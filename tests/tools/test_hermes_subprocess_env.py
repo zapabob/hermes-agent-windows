@@ -14,6 +14,8 @@ full credential environment. Two tiers:
 import os
 from unittest.mock import patch
 
+import pytest
+
 from terminal_backends.local import build_subprocess_env, hermes_subprocess_env
 from terminal_backends.local_env_policy import _ALWAYS_STRIP_KEYS, _HERMES_PROVIDER_ENV_FORCE_PREFIX
 
@@ -35,10 +37,16 @@ _PROVIDER_SAMPLE = {
 
 _SAFE_SAMPLE = {
     "PATH": "/usr/bin:/bin",
-    "HOME": "/home/user",
     "USER": "testuser",
     "MY_APP_VAR": "keep-me",
 }
+
+
+@pytest.fixture(autouse=True)
+def _isolated_sample_home(monkeypatch, tmp_path):
+    # Windows resolves the home via USERPROFILE when the test replaces the whole environment.
+    monkeypatch.setitem(_SAFE_SAMPLE, "USERPROFILE", str(tmp_path))
+    monkeypatch.setitem(_SAFE_SAMPLE, "HOME", str(tmp_path))
 
 
 def _build(extra=None, *, inherit_credentials=False):

@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from terminal_backends.local import utility_subprocess_env
+
 
 class BoundedProcessOutputError(subprocess.SubprocessError):
     """Raised when captured output or the child process tree is incomplete."""
@@ -70,7 +72,7 @@ def run_bounded(
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             cwd=str(cwd) if cwd is not None else None,
-            env=dict(env) if env is not None else None,
+            env=dict(env) if env is not None else utility_subprocess_env(),
             close_fds=True,
             start_new_session=(os.name != "nt"),
             # Assign the retained Job before execution, without a console window.

@@ -328,11 +328,12 @@ def _filter_secret_env(
     plugin_strip_folded = frozenset(k.upper() for k in plugin_strip)
     registered = _registered_adapter_secret_env() | _home_declared_key_env()
     for key, value in items.items():
-        if key.startswith(_HERMES_PROVIDER_ENV_FORCE_PREFIX):
-            if not unwrap_force:
+        if key.upper().startswith(_HERMES_PROVIDER_ENV_FORCE_PREFIX):
+            if not unwrap_force or not key.startswith(_HERMES_PROVIDER_ENV_FORCE_PREFIX):
                 continue
             key = key[len(_HERMES_PROVIDER_ENV_FORCE_PREFIX):]
-            if not _is_hermes_internal_secret(key):
+            if (key.upper() not in _ALWAYS_STRIP_FOLDED and key.upper() not in plugin_strip_folded
+                    and key.upper() not in registered and not _is_hermes_internal_secret(key)):
                 out[key] = value
             continue
         if _is_hermes_internal_secret(key) or key.upper() in plugin_strip_folded:
@@ -373,7 +374,9 @@ def _scrubbed_env(parts, plugin_strip: frozenset, fix_path) -> dict:
     # Unguarded on purpose: a scope/config failure here must be loud, not silently drop the
     # declared secret again (#114209); _scrub_child_env calls it the same way.
     from terminal_backends.env_passthrough import scoped_passthrough_additions
-    out.update((k, v) for k, v in scoped_passthrough_additions(out).items() if k not in plugin_strip)
+    additions = scoped_passthrough_additions(out)
+    if additions:
+        _filter_secret_env(additions, out, unwrap_force=False, plugin_strip=plugin_strip)
     path_key = _path_env_key(out)
     # Keep bare ``hermes`` invocations available to child jobs even when the gateway was launched by a
     # service manager or cron without the console script's directory on PATH. The terminal environment
@@ -427,10 +430,25 @@ def _scrub_credentials(env: dict, *, inherit_credentials: bool) -> dict:
     for key in list(env):
         if (key.upper() in strip_folded
                 or (not inherit_credentials and _is_provider_env_blocklisted(key, registered))
-                or key.startswith(_HERMES_PROVIDER_ENV_FORCE_PREFIX)
+                or key.upper().startswith(_HERMES_PROVIDER_ENV_FORCE_PREFIX)
                 or _is_hermes_internal_secret(key)):
             del env[key]
     return env
+
+
+_RUNTIME_NAMES = frozenset({
+    "PATH", "HOME", "TMP", "TEMP", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "TZ",
+    "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "PROCESSOR_ARCHITECTURE",
+    "NUMBER_OF_PROCESSORS", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432",
+    "USERPROFILE", "APPDATA", "LOCALAPPDATA", "ALLUSERSPROFILE", "HOMEDRIVE", "HOMEPATH",
+})
+
+
+def utility_subprocess_env() -> dict[str, str]:
+    """OS paths and locale for local utilities without session, profile or tool access."""
+    env = {k: v for k, v in os.environ.items() if k.upper() in _RUNTIME_NAMES}
+    env["PYTHONUTF8"] = "1"
+    return _scrub_credentials(env, inherit_credentials=False)
 
 
 def build_subprocess_env(
@@ -930,7 +948,7 @@ def _make_run_env(env: dict) -> dict:
     base = routed_terminal_base()
     run_env = _scrubbed_env(
         [(dict(toolchain_environ(base) | env), True)],
-        frozenset(),
+        _plugin_terminal_env_strip_keys(),
         lambda p: _user_tools_first(_append_missing_sane_path_entries(p)),
     )
     # While this profile's Bot Desktop is running, its DISPLAY/XAUTHORITY/DBUS ride along so GUI
