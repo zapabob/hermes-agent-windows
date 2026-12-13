@@ -81,8 +81,9 @@ def test_local_core_without_vendor_credentials(tmp_path, monkeypatch):
     )
     assert agent.base_url == LOCAL_ENDPOINT
 
-    import agent.account_usage_nous  # noqa: F401  — import must not contact the vendor
-    import hermes_cli.nous_account  # noqa: F401
+    # Imports must not contact the vendor.
+    import agent.account_usage_nous
+    import hermes_cli.nous_account
 
     offenders = [a for a in recorder.addresses if _non_loopback(a)]
     assert offenders == [], f"core startup contacted non-loopback hosts: {offenders!r}"

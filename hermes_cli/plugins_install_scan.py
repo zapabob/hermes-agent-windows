@@ -18,6 +18,7 @@ import codecs
 import io
 import os
 import subprocess
+from hermes_cli._subprocess_compat import windows_hide_flags
 import tokenize
 from datetime import datetime, timezone, UTC
 from pathlib import Path
@@ -497,8 +498,6 @@ def _reviewed_at_head(plugin_dir: Path, reviewed: Iterable[ReviewedScanFinding])
         return ()
     try:
         git = _git_in(plugin_dir)
-        from hermes_cli._subprocess_compat import windows_hide_flags
-
         flags = windows_hide_flags()
         listed = subprocess.run([*git, "ls-tree", "-z", "HEAD", "--", *files], capture_output=True, check=True,
                                 timeout=60, stdin=subprocess.DEVNULL, creationflags=flags).stdout

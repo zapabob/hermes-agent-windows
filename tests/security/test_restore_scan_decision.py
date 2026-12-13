@@ -32,8 +32,8 @@ class FixtureEngine:
         return list(self.findings)
 
 
-@pytest.fixture
-def quarantined(tmp_path):
+@pytest.fixture(name="quarantined")
+def quarantined_fixture(tmp_path):
     source = tmp_path / "original 日本語.bin"
     source.write_bytes(PAYLOAD)
     service = SecurityService(SecurityStore(tmp_path / "security"),

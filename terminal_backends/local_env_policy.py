@@ -667,6 +667,7 @@ def _provider_profile_secret_env() -> frozenset:
                 raise ValueError("Invalid environment declaration")
             keys.update(declared)
         return frozenset(keys)
+    # health: allow BLE001 -- extension exceptions may contain credentials, fail closed without logging them
     except Exception:
         raise RuntimeError("Cannot resolve provider environment policy") from None
 

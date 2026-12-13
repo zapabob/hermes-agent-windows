@@ -26,6 +26,7 @@ import {
   copyFileSync,
   existsSync,
   lstatSync,
+  statSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -487,7 +488,9 @@ function collectBaseWarningCounts({ oxlintBin, scope, candidateFiles, targets })
         const srcPath = path.join(sourceDir, entry)
         const destPath = path.join(targetDir, entry)
         const stat = lstatSync(srcPath)
-        const isDir = stat.isDirectory()
+        // A Windows pre-push snapshot mounts node_modules through a junction.
+        const isDir = stat.isDirectory() ||
+          (process.platform === 'win32' && stat.isSymbolicLink() && statSync(srcPath).isDirectory())
         if (!isDir && relDir === (scope.workspaceRel === '.' ? '' : scope.workspaceRel) && shouldCopyConfigFile(entry)) {
           copyFileSync(srcPath, destPath)
         } else {

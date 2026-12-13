@@ -137,14 +137,9 @@ async function confirmForCurrentProfile(options: Parameters<typeof confirm>[0]) 
   )
 }
 
-export function SecurityView({
-  setStatusbarItemGroup: _setStatusbarItemGroup,
-  className,
-  ...props
-}: SecurityViewProps) {
+function useSecurityCenter() {
   const { t } = useI18n()
   const s = t.security
-  const portal = usePortalShell()
   const [status, setStatus] = useState<SecurityStatus | null>(null)
   const [busy, setBusy] = useState<null | string>(null)
   const [error, setError] = useState<null | string>(null)
@@ -340,6 +335,38 @@ export function SecurityView({
   const updates = status?.auto_update
   const protectionReady = Boolean(status?.enabled && scannerReady && status.watch.running && !updates?.due)
 
+  return {
+    auditPosture,
+    busy,
+    customPath,
+    engines,
+    error,
+    posture,
+    protectionReady,
+    refresh,
+    remove,
+    restore,
+    scan,
+    scanResults,
+    setCustomPath,
+    status,
+    toggleWatch,
+    updateDefinitions,
+    updates
+  }
+}
+
+export function SecurityView({
+  setStatusbarItemGroup: _setStatusbarItemGroup,
+  className,
+  ...props
+}: SecurityViewProps) {
+  const { t } = useI18n()
+  const s = t.security
+  const portal = usePortalShell()
+  const center = useSecurityCenter()
+  const { auditPosture, busy, error, posture, refresh, remove, restore, scanResults, status } = center
+
   if (!status && !error) {
     return <PageLoader label={s.refresh} />
   }
@@ -387,122 +414,7 @@ export function SecurityView({
 
         {status && (
           <>
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-x-6 gap-y-6 border-b border-(--ui-stroke-secondary) py-6">
-              <section className="min-w-0">
-                {heading(s.protectionStatus)}
-                <dl className="mt-4 grid gap-2 text-xs">
-                  <div className="flex items-center justify-between gap-4">
-                    <dt className="text-(--ui-text-secondary)">{s.title}</dt>
-                    <dd className="flex items-center gap-2">
-                      <StatusDot tone={protectionReady ? 'good' : 'warn'} />
-                      {protectionReady ? s.enabled : s.needsAttention}
-                    </dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <dt className="text-(--ui-text-secondary)">{s.watcher}</dt>
-                    <dd>{status.watch.running ? s.enabled : s.needsAttention}</dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <dt className="text-(--ui-text-secondary)">{s.automaticQuarantine}</dt>
-                    <dd>{status.auto_quarantine ? s.enabled : s.needsAttention}</dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <dt className="text-(--ui-text-secondary)">{s.vaultProtection}</dt>
-                    <dd className="min-w-0 break-all text-right font-mono text-[11px]">
-                      {status.vault_key_protection}
-                    </dd>
-                  </div>
-                </dl>
-                <Button
-                  className="mt-4"
-                  disabled={busy !== null}
-                  onClick={() => void toggleWatch()}
-                  size="sm"
-                  variant="outline"
-                >
-                  {status.watch.running ? t.common.off : t.common.on}
-                </Button>
-              </section>
-
-              <section className="min-w-0">
-                {heading(s.engineAvailability)}
-                <dl className="mt-4 grid gap-2 text-xs">
-                  {engines.map(([name, version]) => (
-                    <div className="flex items-center justify-between gap-4" key={name}>
-                      <dt className="font-mono text-(--ui-text-secondary)">{name}</dt>
-                      <dd className="flex min-w-0 items-center gap-2">
-                        <StatusDot tone={toneForEngine(version)} />
-                        <span className="max-w-52 truncate font-mono text-[11px]" title={version}>
-                          {version}
-                        </span>
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-                {updates && (
-                  <div className="mt-4 grid gap-1 text-xs">
-                    <div className="flex items-center justify-between gap-4">
-                      <span>{s.automaticUpdates}</span>
-                      <span>{updates.enabled ? [updates.interval_hours, s.updateHours].join(' ') : t.common.off}</span>
-                    </div>
-                    {updates.due && (
-                      <span className="text-amber-600 dark:text-amber-300">
-                        {updates.failed && updates.enabled ? s.retryPending : s.updateDue}
-                      </span>
-                    )}
-                  </div>
-                )}
-                <h3 className="mt-5 text-xs font-semibold text-(--ui-text-primary)">{s.activeFeeds}</h3>
-                {status.feeds.length === 0 ? (
-                  <p className="mt-2 text-xs text-(--ui-text-tertiary)">{s.notYet}</p>
-                ) : (
-                  <dl className="mt-2 grid gap-2 text-xs">
-                    {status.feeds.map(feed => (
-                      <div className="flex items-center justify-between gap-4" key={feed.name}>
-                        <dt className="min-w-0 truncate font-mono text-(--ui-text-secondary)" title={feed.name}>
-                          {feed.name}
-                        </dt>
-                        <dd className="flex items-center gap-2 font-mono text-[11px]">
-                          <StatusDot tone={feed.status === 'ok' ? 'good' : 'bad'} />
-                          {feed.status}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                )}
-              </section>
-
-              <section className="min-w-0">
-                {heading(s.scanActions)}
-                <div className="mt-4 grid gap-2">
-                  <Button disabled={busy !== null} onClick={() => void scan('quick')} variant="outline">
-                    <Codicon name="search" />
-                    {s.quickScan}
-                  </Button>
-                  <div className="flex min-w-0 flex-wrap gap-2">
-                    <Input
-                      aria-label={s.pathPlaceholder}
-                      className="min-w-0 basis-48 flex-1"
-                      onChange={event => setCustomPath(event.target.value)}
-                      placeholder={s.pathPlaceholder}
-                      value={customPath}
-                    />
-                    <Button
-                      className="min-w-fit flex-1"
-                      disabled={busy !== null || !customPath.trim()}
-                      onClick={() => void scan('custom')}
-                      variant="outline"
-                    >
-                      {s.customScan}
-                    </Button>
-                  </div>
-                  <Button disabled={busy !== null} onClick={() => void updateDefinitions()} variant="outline">
-                    <Codicon name="cloud-download" />
-                    {s.updateDefinitions}
-                  </Button>
-                </div>
-              </section>
-            </div>
+            <SecurityOverview center={center} heading={heading} status={status} />
 
             <section className="border-b border-(--ui-stroke-secondary) py-6">
               <div className="flex flex-wrap items-start justify-between gap-4">
@@ -759,5 +671,135 @@ export function SecurityView({
         )}
       </div>
     </section>
+  )
+}
+
+interface SecurityOverviewProps {
+  center: ReturnType<typeof useSecurityCenter>
+  heading: (title: string) => React.ReactNode
+  status: SecurityStatus
+}
+
+function SecurityOverview({ center, heading, status }: SecurityOverviewProps) {
+  const { t } = useI18n()
+  const s = t.security
+  const { busy, customPath, engines, protectionReady, scan, setCustomPath, toggleWatch, updateDefinitions, updates } =
+    center
+
+  return (
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-x-6 gap-y-6 border-b border-(--ui-stroke-secondary) py-6">
+      <section className="min-w-0">
+        {heading(s.protectionStatus)}
+        <dl className="mt-4 grid gap-2 text-xs">
+          <div className="flex items-center justify-between gap-4">
+            <dt className="text-(--ui-text-secondary)">{s.title}</dt>
+            <dd className="flex items-center gap-2">
+              <StatusDot tone={protectionReady ? 'good' : 'warn'} />
+              {protectionReady ? s.enabled : s.needsAttention}
+            </dd>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <dt className="text-(--ui-text-secondary)">{s.watcher}</dt>
+            <dd>{status.watch.running ? s.enabled : s.needsAttention}</dd>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <dt className="text-(--ui-text-secondary)">{s.automaticQuarantine}</dt>
+            <dd>{status.auto_quarantine ? s.enabled : s.needsAttention}</dd>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <dt className="text-(--ui-text-secondary)">{s.vaultProtection}</dt>
+            <dd className="min-w-0 break-all text-right font-mono text-[11px]">{status.vault_key_protection}</dd>
+          </div>
+        </dl>
+        <Button
+          className="mt-4"
+          disabled={busy !== null}
+          onClick={() => void toggleWatch()}
+          size="sm"
+          variant="outline"
+        >
+          {status.watch.running ? t.common.off : t.common.on}
+        </Button>
+      </section>
+
+      <section className="min-w-0">
+        {heading(s.engineAvailability)}
+        <dl className="mt-4 grid gap-2 text-xs">
+          {engines.map(([name, version]) => (
+            <div className="flex items-center justify-between gap-4" key={name}>
+              <dt className="font-mono text-(--ui-text-secondary)">{name}</dt>
+              <dd className="flex min-w-0 items-center gap-2">
+                <StatusDot tone={toneForEngine(version)} />
+                <span className="max-w-52 truncate font-mono text-[11px]" title={version}>
+                  {version}
+                </span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+        {updates && (
+          <div className="mt-4 grid gap-1 text-xs">
+            <div className="flex items-center justify-between gap-4">
+              <span>{s.automaticUpdates}</span>
+              <span>{updates.enabled ? [updates.interval_hours, s.updateHours].join(' ') : t.common.off}</span>
+            </div>
+            {updates.due && (
+              <span className="text-amber-600 dark:text-amber-300">
+                {updates.failed && updates.enabled ? s.retryPending : s.updateDue}
+              </span>
+            )}
+          </div>
+        )}
+        <h3 className="mt-5 text-xs font-semibold text-(--ui-text-primary)">{s.activeFeeds}</h3>
+        {status.feeds.length === 0 ? (
+          <p className="mt-2 text-xs text-(--ui-text-tertiary)">{s.notYet}</p>
+        ) : (
+          <dl className="mt-2 grid gap-2 text-xs">
+            {status.feeds.map(feed => (
+              <div className="flex items-center justify-between gap-4" key={feed.name}>
+                <dt className="min-w-0 truncate font-mono text-(--ui-text-secondary)" title={feed.name}>
+                  {feed.name}
+                </dt>
+                <dd className="flex items-center gap-2 font-mono text-[11px]">
+                  <StatusDot tone={feed.status === 'ok' ? 'good' : 'bad'} />
+                  {feed.status}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </section>
+
+      <section className="min-w-0">
+        {heading(s.scanActions)}
+        <div className="mt-4 grid gap-2">
+          <Button disabled={busy !== null} onClick={() => void scan('quick')} variant="outline">
+            <Codicon name="search" />
+            {s.quickScan}
+          </Button>
+          <div className="flex min-w-0 flex-wrap gap-2">
+            <Input
+              aria-label={s.pathPlaceholder}
+              className="min-w-0 basis-48 flex-1"
+              onChange={event => setCustomPath(event.target.value)}
+              placeholder={s.pathPlaceholder}
+              value={customPath}
+            />
+            <Button
+              className="min-w-fit flex-1"
+              disabled={busy !== null || !customPath.trim()}
+              onClick={() => void scan('custom')}
+              variant="outline"
+            >
+              {s.customScan}
+            </Button>
+          </div>
+          <Button disabled={busy !== null} onClick={() => void updateDefinitions()} variant="outline">
+            <Codicon name="cloud-download" />
+            {s.updateDefinitions}
+          </Button>
+        </div>
+      </section>
+    </div>
   )
 }

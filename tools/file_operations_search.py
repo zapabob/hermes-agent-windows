@@ -10,6 +10,7 @@ import posixpath
 import re
 import shlex
 import subprocess
+from hermes_cli._subprocess_compat import windows_hide_flags
 import sys
 import threading
 import time
@@ -723,8 +724,6 @@ class SearchMixin:
         if refusal:
             return ExecuteResult(stdout=f"rg: {refusal}", exit_code=2)
         try:
-            from hermes_cli._subprocess_compat import windows_hide_flags
-
             proc = subprocess.Popen(
                 args, cwd=cwd, env=_make_run_env(self.env.env), stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE if merge_stderr else subprocess.DEVNULL,

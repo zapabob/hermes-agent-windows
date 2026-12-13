@@ -8,9 +8,8 @@ import {
   graftRefreshedTailOntoBackfill,
   olderPageReader
 } from '@/app/chat/transcript-backfill'
-import { defaultNewSessionTarget, prepareDefaultNewSession } from '@/app/session/new-session-route'
+import { defaultNewSessionTarget } from '@/app/session/new-session-route'
 import { revealTreePane } from '@/components/pane-shell/tree/store'
-import { setWorkspaceScope } from '@/components/pane-shell/workspace-scope'
 import type { SessionInfo } from '@/hermes'
 import {
   deleteSession,
@@ -136,8 +135,8 @@ import { dropTranscriptTail, saveTranscriptTail } from '@/store/transcript-tail-
 import { isWatchWindow } from '@/store/windows'
 import type { SessionCreateResponse, SessionMessagesResponse, SessionResumeResult, UsageStats } from '@/types/hermes'
 
-import { navigateToWorkspacePage, NEW_CHAT_ROUTE, routeSessionOwnerFromHash, sessionRoute, SETTINGS_ROUTE } from '../../../routes'
-import type { ClientSessionState, SidebarNavItem } from '../../../types'
+import { NEW_CHAT_ROUTE, routeSessionOwnerFromHash, sessionRoute, SETTINGS_ROUTE } from '../../../routes'
+import type { ClientSessionState } from '../../../types'
 import {
   pinStoredSessionForOwner,
   releaseStoredSessionPins,
@@ -156,7 +155,6 @@ import { adoptNewSessionDraft } from './draft-adoption'
 import { paintFallbackRecovery, recoverFallbackInFlightTurn } from './fallback-journal-recovery'
 import { type FreshSessionDraftOptions, normalizeNewChatWorkspaceTarget } from './fresh-draft-options'
 import { applyNewSessionTitle } from './new-session-title'
-import { openSidebarGit } from './open-sidebar-git'
 import type { BranchLoadedSessionOptions, BranchTarget, SessionActionsOptions } from './options'
 import {
   buildNewSessionTileCreate,
@@ -213,6 +211,7 @@ import {
   hasPersistedDisplayTranscriptProvenance,
   withoutTranscriptProvenance
 } from './transcript-provenance'
+import { useSidebarSelection } from './use-sidebar-selection'
 import {
   appendLiveSessionProjection,
   applyRuntimeInfo,
@@ -853,28 +852,7 @@ export function useSessionActions({
     ]
   )
 
-  const selectSidebarItem = useCallback(
-    (item: SidebarNavItem) => {
-      if (item.action === 'git') {
-        void openSidebarGit(navigate).catch(error => notifyError(error, 'Git'))
-
-        return
-      }
-
-      if (item.action === 'new-session') {
-        prepareDefaultNewSession()
-        setWorkspaceScope('sessions')
-        startFreshSessionDraft()
-
-        return
-      }
-
-      if (item.route) {
-        navigateToWorkspacePage(navigate, item.route)
-      }
-    },
-    [navigate, startFreshSessionDraft]
-  )
+  const selectSidebarItem = useSidebarSelection(navigate, startFreshSessionDraft)
 
   /** Create a fresh session and open it as a tile — leaves the primary chat alone.
    *  Used by the New session row's "Open in split" menu and the tab-strip "+".

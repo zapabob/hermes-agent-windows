@@ -85,6 +85,7 @@ def plugin_strip_env_keys() -> frozenset:
             ):
                 raise ValueError("Invalid environment declaration")
             keys.update(declared)
+        # health: allow BLE001 -- extension exceptions may contain credentials, fail closed without logging them
         except Exception:
             # A broken extension must not silently opt its settings into newly spawned tools.
             raise RuntimeError("Cannot resolve terminal provider environment policy") from None

@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from hermes_cli.security.models import Finding, Verdict
-from tests.security.test_restore_scan_decision import PAYLOAD, FixtureEngine, quarantined
+from tests.security.test_restore_scan_decision import PAYLOAD, FixtureEngine, quarantined_fixture
 
 
 pytestmark = pytest.mark.platforms("windows")

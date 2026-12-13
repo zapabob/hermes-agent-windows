@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import logging
 import math
 import os
 import secrets
@@ -14,8 +13,9 @@ from typing import Any, Protocol
 
 import psutil
 
-logger = logging.getLogger(__name__)
-
+from agent.runtime_scope import bind_profile_scope
+from hermes_cli._startup_fast import project_root_str
+import hermes_constants
 from hermes_cli._subprocess_compat import (
     windows_detach_flags,
     windows_detach_flags_without_breakaway,
@@ -52,7 +52,8 @@ class _WatchStore(Protocol):
 
 class _WatchService(Protocol):
     config: dict[str, Any]
-    store: _WatchStore
+    @property
+    def store(self) -> _WatchStore: ...
 
     def watch_status(self) -> dict[str, object]: ...
 
@@ -100,9 +101,10 @@ def _spawn_watcher(argv: list[str], root: Path) -> subprocess.Popen[bytes]:
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            cwd=Path(__file__).resolve().parents[2],
+            cwd=project_root_str(),
             env=child_env,
             creationflags=flags,
+            # detached-spawn: ok — the profile watcher persists after the enabling command exits
             start_new_session=sys.platform != "win32",
         )
     except OSError:
@@ -114,7 +116,7 @@ def _spawn_watcher(argv: list[str], root: Path) -> subprocess.Popen[bytes]:
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            cwd=Path(__file__).resolve().parents[2],
+            cwd=project_root_str(),
             env=child_env,
             creationflags=fallback,
             start_new_session=False,
@@ -285,13 +287,7 @@ def _watch_disable(service: _WatchService) -> dict[str, Any]:
 
 def resume_watch_if_enabled(profile_home: Path | None = None) -> dict[str, Any]:
     """One-shot boot recovery for a persisted watcher request."""
-    from hermes_constants import (
-        get_hermes_home,
-        reset_hermes_home_override,
-        set_hermes_home_override,
-    )
-
-    home = (profile_home or get_hermes_home()).resolve()
+    home = (profile_home or hermes_constants.get_hermes_home()).resolve()
     root = home / "security"
     current = read_watch_status(root)
     if current.get("error") and not current.get("enabled"):
@@ -304,11 +300,8 @@ def resume_watch_if_enabled(profile_home: Path | None = None) -> dict[str, Any]:
         current = read_watch_status(root)
         if not current.get("enabled") or current.get("running"):
             return {"ok": True, **current}
-        token = set_hermes_home_override(home)
-        try:
+        with bind_profile_scope(home, hydrate_secrets=False):
             return _watch_enable_locked(SecurityService())
-        finally:
-            reset_hermes_home_override(token)
 
 
 def resume_all_profile_watches() -> list[dict[str, Any]]:
@@ -324,6 +317,38 @@ def resume_all_profile_watches() -> list[dict[str, Any]]:
     return results
 
 
+def _scan(service: SecurityService, args: Namespace) -> list[dict[str, Any]]:
+    from .updates import maybe_auto_update
+
+    maybe_auto_update(service.store, {"security": {"malware": service.config}})
+    paths = service.quick_paths() if args.quick else service.full_paths() if args.full else [Path(args.path)]
+    return [item.to_dict() for item in service.scan_paths(paths, quarantine=not args.no_quarantine)]
+
+
+def _watch(service: SecurityService, action: str) -> dict[str, Any]:
+    if action == "status":
+        return service.watch_status()
+    return {"enable": _watch_enable, "disable": _watch_disable}[action](service)
+
+
+def _quarantine(service: SecurityService, args: Namespace) -> Any:
+    action = args.quarantine_command
+    if action == "list":
+        return service.store.status_rows("quarantine_items", 200)
+    if action == "inspect":
+        return service.vault.inspect(args.item_id)
+    if action == "restore":
+        target = Path(args.destination).resolve() if args.destination else None
+        restored = service.vault.restore(
+            args.item_id, lambda path: service.scan_file(path, quarantine=False, use_cache=False), target, args.force
+        )
+        return {"ok": True, "path": str(restored)}
+    if action != "delete":
+        raise ValueError("unknown quarantine action")
+    service.vault.delete(args.item_id)
+    return {"ok": True, "id": args.item_id, "deleted": True}
+
+
 def command(args: Namespace) -> int:
     subcommand = args.security_command
     read_only = (subcommand in ("status", "feeds")
@@ -331,35 +356,18 @@ def command(args: Namespace) -> int:
                  or subcommand == "quarantine" and args.quarantine_command in ("list", "inspect"))
     service = SecurityService(read_only=read_only)
     machine = bool(getattr(args, "json", False))
-    if subcommand == "scan":
-        from .updates import maybe_auto_update
-        maybe_auto_update(service.store, {"security": {"malware": service.config}})
+    actions = {
+        "status": lambda: service.status(),
+        "scan": lambda: _scan(service, args),
+        "update": lambda: service.update(),
+        "feeds": lambda: service.store.status_rows("feed_state", 200),
+        "watch": lambda: _watch(service, args.watch_command),
+        "quarantine": lambda: _quarantine(service, args),
+    }
     try:
-        if subcommand == "status":
-            result = service.status()
-        elif subcommand == "scan":
-            paths = service.quick_paths() if args.quick else service.full_paths() if args.full else [Path(args.path)]
-            result = [item.to_dict() for item in service.scan_paths(paths, quarantine=not args.no_quarantine)]
-        elif subcommand == "update":
-            result = service.update()
-        elif subcommand == "feeds":
-            result = service.store.status_rows("feed_state", 200)
-        elif subcommand == "watch":
-            result = service.watch_status() if args.watch_command == "status" else _watch_enable(service) if args.watch_command == "enable" else _watch_disable(service)
-        elif subcommand == "quarantine":
-            if args.quarantine_command == "list":
-                result = service.store.status_rows("quarantine_items", 200)
-            elif args.quarantine_command == "inspect":
-                result = service.vault.inspect(args.item_id)
-            elif args.quarantine_command == "restore":
-                target = Path(args.destination).resolve() if args.destination else None
-                restored = service.vault.restore(args.item_id, lambda path: service.scan_file(path, quarantine=False, use_cache=False), target, args.force)
-                result = {"ok": True, "path": str(restored)}
-            else:
-                service.vault.delete(args.item_id)
-                result = {"ok": True, "id": args.item_id, "deleted": True}
-        else:
+        if subcommand not in actions:
             raise ValueError(f"unknown security subcommand: {subcommand}")
+        result = actions[subcommand]()
     except (FileNotFoundError, KeyError, PermissionError, RuntimeError, TimeoutError, ValueError) as exc:
         _emit({"ok": False, "error": str(exc)}, machine)
         return 2

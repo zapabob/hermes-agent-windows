@@ -294,6 +294,22 @@ const META_PILL = 'shrink-0 rounded-full bg-(--ui-bg-tertiary) px-1.5 py-px text
  *  from the git bridge via the scm-refs store, with create / rename / delete /
  *  fetch / pull actions. Actions no-op on old Electron shells without the git
  *  bridge, so they stay off the rail there. */
+function groupRemoteBranches<T extends { name: string }>(remoteBranches: T[]) {
+  const remoteGroups = new Map<string, T[]>()
+
+  for (const branch of remoteBranches) {
+    const remote = branch.name.split('/')[0]
+
+    if (!remoteGroups.has(remote)) {
+      remoteGroups.set(remote, [])
+    }
+
+    remoteGroups.get(remote)!.push(branch)
+  }
+
+  return remoteGroups
+}
+
 export function ReviewScmRail() {
   const { t } = useI18n()
   const c = t.statusStack.coding
@@ -313,18 +329,7 @@ export function ReviewScmRail() {
 
   const localBranches = branches.filter(b => !b.isRemote)
   const remoteBranches = branches.filter(b => b.isRemote)
-  const remoteGroups = new Map<string, typeof remoteBranches>()
-
-  for (const branch of remoteBranches) {
-    const remote = branch.name.split('/')[0]
-
-    if (!remoteGroups.has(remote)) {
-      remoteGroups.set(remote, [])
-    }
-
-    remoteGroups.get(remote)!.push(branch)
-  }
-
+  const remoteGroups = groupRemoteBranches(remoteBranches)
   const sortedRemotes = Array.from(remoteGroups.keys()).sort()
 
   const deleteConfirmation = deleteTarget

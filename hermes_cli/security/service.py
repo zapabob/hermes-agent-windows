@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import contextvars
+import logging
 import os
 import shutil
 import stat
@@ -13,7 +15,7 @@ from contextlib import contextmanager
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Iterable, Iterator
+from typing import Any, Iterable, Iterator
 
 from hermes_cli.config import load_config
 from .alerts import recent_events
@@ -32,11 +34,13 @@ from .bounded_walk import (
 )
 from .engines import ClamAVEngine, HashReputationEngine, StaticHeuristicsEngine, YaraEngine, engine_versions, versions_cache_key
 from .models import EngineHealth, EngineState, ExecutionDecision, Finding, ScanResult, Verdict
-from .policy import evaluate
+from .policy import PolicyDecision, evaluate
 from .snapshot_budget import reserve_snapshot_bytes
 from .store import SecurityStore
 from .updates import maybe_auto_update, update_status
 from .vault import QuarantineVault
+
+logger = logging.getLogger(__name__)
 
 
 FileIdentity = tuple[int, int, int, int, int]
@@ -161,7 +165,7 @@ def _flush_snapshot(handle: object) -> None:
     os.fsync(handle.fileno())
 
 
-def _close_snapshot_handle(handle: object | None) -> None:
+def _close_snapshot_handle(handle: Any) -> None:
     if handle is None:
         return
     if sys.platform == "win32":
@@ -269,6 +273,7 @@ def _create_scan_snapshot(
         try:
             _close_snapshot_handle(handle)
         except Exception:
+            logger.debug("Failed closing the scan snapshot", exc_info=True)
             cleanup_failed = True
         try:
             shutil.rmtree(directory)
@@ -583,17 +588,7 @@ class SecurityService:
                         quarantine_id=None,
                         file_identity=identity,
                     )
-                    if (
-                        decision.execution_decision == ExecutionDecision.BLOCK
-                        and decision.action == "quarantine"
-                        and quarantine
-                        and bool(self.config.get("auto_quarantine", True))
-                    ):
-                        try:
-                            item_id = self.vault.quarantine(path, cached)
-                            cached = replace(cached, action="quarantined", quarantine_id=item_id)
-                        except Exception:
-                            cached = replace(cached, action="quarantine_failed", error="quarantine failed")
+                    cached = self._apply_quarantine(path, cached, decision, quarantine)
                     self.store.record_scan(cached, cache_key)
                     return cached
                 versions = verified_versions
@@ -652,17 +647,7 @@ class SecurityService:
             error=decision.error,
             file_identity=identity,
         )
-        if (
-            quarantine
-            and decision.execution_decision == ExecutionDecision.BLOCK
-            and decision.action == "quarantine"
-            and bool(self.config.get("auto_quarantine", True))
-        ):
-            try:
-                item_id = self.vault.quarantine(path, result)
-                result = replace(result, action="quarantined", quarantine_id=item_id)
-            except Exception:
-                result = replace(result, action="quarantine_failed", error="quarantine failed")
+        result = self._apply_quarantine(path, result, decision, quarantine)
         if decision.engine_health == EngineHealth.HEALTHY:
             self.store.record_scan(result, cache_key)
         else:
@@ -681,6 +666,53 @@ class SecurityService:
                 },
             )
         return result
+
+    def _apply_quarantine(
+        self, path: Path, result: ScanResult, decision: PolicyDecision, quarantine: bool,
+    ) -> ScanResult:
+        if (
+            quarantine
+            and decision.execution_decision == ExecutionDecision.BLOCK
+            and decision.action == "quarantine"
+            and bool(self.config.get("auto_quarantine", True))
+        ):
+            try:
+                item_id = self.vault.quarantine(path, result)
+                return replace(result, action="quarantined", quarantine_id=item_id)
+            except Exception:
+                logger.debug("Could not quarantine the scan target", exc_info=True)
+                return replace(result, action="quarantine_failed", error="quarantine failed")
+        return result
+
+    def _scan_files(self, files: list[Path], workers: int | None, quarantine: bool) -> list[ScanResult]:
+        maximum = max(1, min(int(workers or self.config.get("max_workers", 4)), MAX_SCAN_WORKERS))
+        results: list[ScanResult] = []
+        with ThreadPoolExecutor(max_workers=maximum, thread_name_prefix="hermes-security") as pool:
+            file_iterator = iter(files)
+            futures = {}
+            max_pending = max(1, maximum * MAX_SCAN_FUTURES_MULTIPLIER)
+            while len(futures) < max_pending:
+                try:
+                    path = next(file_iterator)
+                except StopIteration:
+                    break
+                futures[pool.submit(contextvars.copy_context().run, self.scan_file, path, quarantine)] = path
+            while futures:
+                completed, _pending = wait(tuple(futures), return_when=FIRST_COMPLETED)
+                for future in completed:
+                    path = futures.pop(future)
+                    try:
+                        results.append(future.result())
+                    except Exception as exc:
+                        logger.debug("A scan worker failed", exc_info=True)
+                        results.append(ScanResult(str(path), "", 0, Verdict.SCAN_ERROR, 0, "blocked_pending_review", (), self.versions(), error=str(exc)))
+                try:
+                    while len(futures) < max_pending:
+                        path = next(file_iterator)
+                        futures[pool.submit(contextvars.copy_context().run, self.scan_file, path, quarantine)] = path
+                except StopIteration:
+                    pass
+        return results
 
     def scan_paths(self, paths: Iterable[Path | str], workers: int | None = None, quarantine: bool = True) -> list[ScanResult]:
         files: list[Path] = []
@@ -763,32 +795,7 @@ class SecurityService:
                 "inventory_reason": inventory.truncated_reason,
             },
         )
-        maximum = max(1, min(int(workers or self.config.get("max_workers", 4)), MAX_SCAN_WORKERS))
-        results: list[ScanResult] = []
-        with ThreadPoolExecutor(max_workers=maximum, thread_name_prefix="hermes-security") as pool:
-            file_iterator = iter(files)
-            futures = {}
-            max_pending = max(1, maximum * MAX_SCAN_FUTURES_MULTIPLIER)
-            while len(futures) < max_pending:
-                try:
-                    path = next(file_iterator)
-                except StopIteration:
-                    break
-                futures[pool.submit(self.scan_file, path, quarantine)] = path
-            while futures:
-                completed, _pending = wait(tuple(futures), return_when=FIRST_COMPLETED)
-                for future in completed:
-                    path = futures.pop(future)
-                    try:
-                        results.append(future.result())
-                    except Exception as exc:
-                        results.append(ScanResult(str(path), "", 0, Verdict.SCAN_ERROR, 0, "blocked_pending_review", (), self.versions(), error=str(exc)))
-                try:
-                    while len(futures) < max_pending:
-                        path = next(file_iterator)
-                        futures[pool.submit(self.scan_file, path, quarantine)] = path
-                except StopIteration:
-                    pass
+        results = self._scan_files(files, workers, quarantine)
         for path in incomplete_paths:
             results.append(self._boundary_failure(path, "directory_scan_incomplete"))
         counts = {verdict.value: 0 for verdict in Verdict}

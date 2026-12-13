@@ -208,6 +208,10 @@ export function readLocalSkinPayload(
 }
 
 interface LocalSkinIpcMain {
+  handle?: (
+    channel: string,
+    listener: (event: { sender: { id: number } }, profile: string, name?: string) => Promise<HermesWallpaper[]> | []
+  ) => void
   on(channel: string, listener: (event: { returnValue: unknown; sender: { id: number } }) => void): void
 }
 
@@ -222,8 +226,18 @@ export function registerLocalSkinIpc(
   ipcMain: LocalSkinIpcMain,
   hermesHome: string,
   windowProfile: (senderId: number) => null | string | undefined,
-  primaryProfile: () => null | string | undefined
+  primaryProfile: () => null | string | undefined,
+  allowWallpaper?: (owner: string) => boolean
 ): void {
+  ipcMain.handle?.('hermes:skin:wallpapers', (event, profile, name) => {
+    const owner = localSkinProfileKey(windowProfile(event.sender.id) ?? primaryProfile())
+    if (profile !== owner || !allowWallpaper?.(owner)) {
+      return []
+    }
+
+    return localWallpapers(localSkinHome(hermesHome, owner), name)
+  })
+
   ipcMain.on('hermes:skin:local', event => {
     event.returnValue = readLocalSkinPayload(hermesHome, windowProfile(event.sender.id), primaryProfile())
   })
@@ -247,45 +261,52 @@ export async function localWallpapers(home: string, selected?: string) {
       continue
     }
     try {
-      const file = await realpath(path.join(root, name + '.yaml'))
-      if (path.dirname(file) !== root || (await stat(file)).size > MAX_SKIN_BYTES) {
-        continue
+      const wallpaper = await readWallpaper(root, name, selected !== undefined)
+      if (wallpaper) {
+        results.push(wallpaper)
       }
-      const skin = parseRecord(await readFile(file, 'utf8'))
-      if (typeof skin?.background_image !== 'string') {
-        continue
-      }
-      const image = path.resolve(root, skin.background_image)
-      if (path.dirname(image) !== root) {
-        continue
-      }
-      const source = await realpath(image)
-      if (path.dirname(source) !== root) {
-        continue
-      }
-      const mime = ({ '.png': 'png', '.jpg': 'jpeg', '.jpeg': 'jpeg', '.webp': 'webp' } as Record<string, string>)[
-        path.extname(source).toLowerCase()
-      ]
-      const info = await stat(source)
-      if (!mime || !info.isFile() || info.size > 8 * 1024 * 1024) {
-        continue
-      }
-      const overlay = text(skin.background_overlay)
-      const position = text(skin.background_image_position)
-      results.push({
-        name,
-        fit: skin.background_image_fit === 'contain' ? 'contain' : 'cover',
-        position:
-          position && /^(?:top|bottom|left|right|center)( (?:top|bottom|left|right|center))?$/.test(position)
-            ? position
-            : 'center',
-        overlay: overlay && /^#[a-f0-9]{6}([a-f0-9]{2})?$/i.test(overlay) ? overlay : '#00000099',
-        src: selected ? 'data:image/' + mime + ';base64,' + (await readFile(source)).toString('base64') : ''
-      })
     } catch {
       // A broken skin must not hide the other choices.
       continue
     }
   }
   return results
+}
+
+async function readWallpaper(root: string, name: string, includeImage: boolean): Promise<HermesWallpaper | null> {
+  const file = await realpath(path.join(root, name + '.yaml'))
+  if (path.dirname(file) !== root || (await stat(file)).size > MAX_SKIN_BYTES) {
+    return null
+  }
+  const skin = parseRecord(await readFile(file, 'utf8'))
+  if (typeof skin?.background_image !== 'string') {
+    return null
+  }
+  const image = path.resolve(root, skin.background_image)
+  if (path.dirname(image) !== root) {
+    return null
+  }
+  const source = await realpath(image)
+  if (path.dirname(source) !== root) {
+    return null
+  }
+  const mime = ({ '.png': 'png', '.jpg': 'jpeg', '.jpeg': 'jpeg', '.webp': 'webp' } as Record<string, string>)[
+    path.extname(source).toLowerCase()
+  ]
+  const info = await stat(source)
+  if (!mime || !info.isFile() || info.size > 8 * 1024 * 1024) {
+    return null
+  }
+  const overlay = text(skin.background_overlay)
+  const position = text(skin.background_image_position)
+  return {
+    name,
+    fit: skin.background_image_fit === 'contain' ? 'contain' : 'cover',
+    position:
+      position && /^(?:top|bottom|left|right|center)( (?:top|bottom|left|right|center))?$/.test(position)
+        ? position
+        : 'center',
+    overlay: overlay && /^#[a-f0-9]{6}([a-f0-9]{2})?$/i.test(overlay) ? overlay : '#00000099',
+    src: includeImage ? 'data:image/' + mime + ';base64,' + (await readFile(source)).toString('base64') : ''
+  }
 }

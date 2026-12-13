@@ -25,8 +25,6 @@ def run_git(
     A non-zero exit is returned, not raised. ``OSError`` (git missing, ``cwd`` gone) and
     ``subprocess.TimeoutExpired`` propagate to the caller.
     """
-    from hermes_cli._subprocess_compat import windows_hide_flags
-
     # CREATE_NO_WINDOW: console-less backends (dashboard serve, the worktree sweep/GC, subagents)
     # must not flash a console per git call (#54220/#56747). 0 on POSIX.
     return subprocess.run(
@@ -40,5 +38,5 @@ def run_git(
         timeout=timeout,
         stdin=subprocess.DEVNULL,
         check=False,
-        creationflags=windows_hide_flags(),
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )

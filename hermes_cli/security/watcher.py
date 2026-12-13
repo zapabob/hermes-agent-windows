@@ -46,7 +46,8 @@ class _WatchStore(Protocol):
 
 
 class _ReconcileService(Protocol):
-    store: _WatchStore
+    @property
+    def store(self) -> _WatchStore: ...
 
     def quick_paths(self) -> list[Path]: ...
 

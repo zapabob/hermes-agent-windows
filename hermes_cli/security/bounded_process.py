@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextvars
 import os
 import signal
 import subprocess
@@ -7,7 +8,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping, Sequence, cast
 
 from terminal_backends.local import utility_subprocess_env
 
@@ -74,6 +75,7 @@ def run_bounded(
             cwd=str(cwd) if cwd is not None else None,
             env=dict(env) if env is not None else utility_subprocess_env(),
             close_fds=True,
+            # detached-spawn: ok — bounded scan owns the process group and reaps descendants on exit or timeout
             start_new_session=(os.name != "nt"),
             # Assign the retained Job before execution, without a console window.
             creationflags=(0x00000004 | 0x08000000) if os.name == "nt" else 0,  # CREATE_SUSPENDED | CREATE_NO_WINDOW
@@ -110,7 +112,7 @@ def run_bounded(
         assert process.stdout is not None
         assert process.stderr is not None
         for stream, buffer in ((process.stdout, stdout), (process.stderr, stderr)):
-            reader = threading.Thread(target=drain, args=(stream, buffer), daemon=True)
+            reader = threading.Thread(target=contextvars.copy_context().run, args=(drain, stream, buffer), daemon=True)
             reader.start()
             started_readers.append((reader, stream))
         try:
@@ -127,67 +129,22 @@ def run_bounded(
         try:
             if lifecycle_failed:
                 reap_owned()
-            for reader, _stream in started_readers:
-                reader.join(timeout=0.5)
-            readers_were_stuck = any(reader.is_alive() for reader, _stream in started_readers)
-            if readers_were_stuck:
-                reap_owned()
-                for reader, _stream in started_readers:
-                    reader.join(timeout=0.5)
-            for stream in (getattr(process, "stdout", None), getattr(process, "stderr", None)):
-                # Closing a buffered pipe can block while its reader waits on
-                # descendants. Unstarted readers cannot hold that pipe lock.
-                if stream is None or any(reader.is_alive() and owned_stream is stream
-                                         for reader, owned_stream in started_readers):
-                    continue
-                try:
-                    stream.close()
-                except OSError:
-                    pass
-            for reader, _stream in started_readers:
-                reader.join(timeout=0.1)
+            readers_were_stuck = _finish_readers(process, started_readers, reap_owned)
             if not lifecycle_failed:
-                if os.name != "nt" and _posix_process_group_exists(process.pid):
-                    # Descendants can close their pipes and outlive the command.
-                    process_tree_incomplete = True
-                total_processes, active_processes = _windows_job_process_counts(job_handle)
-                # Job exit accounting can briefly lag root/pipe completion.
-                # Only observe within the original budget; UNKNOWN/limit
-                # sentinels refuse immediately and cleanup retains this Job.
-                quiescence_deadline = min(deadline, time.monotonic() + 0.25)
-                while (job_handle is not None
-                       and total_processes < MAX_BOUNDED_PROCESS_TREE_NODES
-                       and active_processes > 0):
-                    remaining = quiescence_deadline - time.monotonic()
-                    if remaining <= 0:
-                        break
-                    time.sleep(min(0.01, remaining))
-                    if time.monotonic() > quiescence_deadline:
-                        break
-                    observed_total, observed_active = _windows_job_process_counts(job_handle)
-                    if time.monotonic() > quiescence_deadline:
-                        # A late zero cannot prove quiescence within budget.
-                        total_processes = max(total_processes, observed_total)
-                        break
-                    total_processes, active_processes = observed_total, observed_active
-                process_tree_incomplete = process_tree_incomplete or (
-                    total_processes >= MAX_BOUNDED_PROCESS_TREE_NODES or active_processes > 0
-                )
+                process_tree_incomplete = (
+                    os.name != "nt" and _posix_process_group_exists(process.pid)
+                ) or _windows_descendants_active(job_handle, deadline)
                 if process_tree_incomplete:
                     reap_owned()
-        except BaseException as cleanup_error:
-            try:
-                reap_owned()
-            finally:
-                raise cleanup_error
+        except BaseException:
+            reap_owned()
+            raise
         finally:
             try:
                 _close_windows_job(job_handle)
-            except BaseException as close_error:
-                try:
-                    reap_owned()
-                finally:
-                    raise close_error
+            except BaseException:
+                reap_owned()
+                raise
 
     with buffers_lock:
         out_text = bytes(stdout).decode("utf-8", errors="replace")
@@ -220,8 +177,59 @@ def run_bounded(
 
 MAX_BOUNDED_PROCESS_TREE_NODES = 256
 
+def _finish_readers(process, started_readers, reap_owned) -> bool:
+    for reader, _stream in started_readers:
+        reader.join(timeout=0.5)
+    readers_were_stuck = any(reader.is_alive() for reader, _stream in started_readers)
+    if readers_were_stuck:
+        reap_owned()
+        for reader, _stream in started_readers:
+            reader.join(timeout=0.5)
+    for stream in (getattr(process, "stdout", None), getattr(process, "stderr", None)):
+        # Closing a buffered pipe can block while its reader waits on
+        # descendants. Unstarted readers cannot hold that pipe lock.
+        if stream is None or any(reader.is_alive() and owned_stream is stream
+                                 for reader, owned_stream in started_readers):
+            continue
+        try:
+            stream.close()
+        except OSError:
+            pass
+    for reader, _stream in started_readers:
+        reader.join(timeout=0.1)
+    return readers_were_stuck
+
+
+def _windows_descendants_active(job_handle, deadline: float) -> bool:
+    total_processes, active_processes = _windows_job_process_counts(job_handle)
+    # Job exit accounting can briefly lag root/pipe completion.
+    # Only observe within the original budget; UNKNOWN/limit
+    # sentinels refuse immediately and cleanup retains this Job.
+    quiescence_deadline = min(deadline, time.monotonic() + 0.25)
+    while (job_handle is not None
+           and total_processes < MAX_BOUNDED_PROCESS_TREE_NODES
+           and active_processes > 0):
+        remaining = quiescence_deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(0.01, remaining))
+        if time.monotonic() > quiescence_deadline:
+            break
+        observed_total, observed_active = _windows_job_process_counts(job_handle)
+        if time.monotonic() > quiescence_deadline:
+            # A late zero cannot prove quiescence within budget.
+            total_processes = max(total_processes, observed_total)
+            break
+        total_processes, active_processes = observed_total, observed_active
+    return (
+        total_processes >= MAX_BOUNDED_PROCESS_TREE_NODES or active_processes > 0
+    )
+
+
 
 def _posix_process_group_exists(process_id: int) -> bool:
+    if os.name == "nt":
+        return False
     try:
         os.killpg(process_id, 0)  # windows-footgun: ok
     except ProcessLookupError:
@@ -313,7 +321,7 @@ def _assign_windows_job(handle: object, process: subprocess.Popen[bytes]) -> Non
     ctypes, wintypes, kernel32 = _windows_api()
     kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
     kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
-    process_handle = wintypes.HANDLE(int(process._handle))
+    process_handle = wintypes.HANDLE(int(cast(Any, process)._handle))
     if not kernel32.AssignProcessToJobObject(wintypes.HANDLE(handle), process_handle):
         raise OSError(ctypes.get_last_error(), "AssignProcessToJobObject failed")
 

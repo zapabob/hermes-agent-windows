@@ -276,6 +276,7 @@ def is_auto_update_due(store: SecurityStore, interval_hours: float = DEFAULT_AUT
     try:
         last = last_ok_update_time(store)
     except Exception:
+        logger.debug("Could not read the previous definition update time", exc_info=True)
         return False
     if last is None:
         return True
@@ -573,17 +574,18 @@ def maybe_auto_update_all_profiles(config: dict[str, Any] | None = None) -> list
     try:
         from hermes_cli.profiles import get_profile_dir, list_profile_names
     except Exception as exc:
-        logger.debug("auto-update: profiles module unavailable: %s", exc)
+        logger.debug("auto-update: profiles module unavailable: %s", exc, exc_info=True)
         return results
     try:
         names = list_profile_names()
     except Exception as exc:
-        logger.debug("auto-update: list_profile_names failed: %s", exc)
+        logger.debug("auto-update: list_profile_names failed: %s", exc, exc_info=True)
         return results
     for name in names:
         try:
             home = get_profile_dir(name)
         except Exception:
+            logger.debug("Could not resolve a definition update profile", exc_info=True)
             results.append({"profile": name, "ok": True, "skipped": "resolve-failed"})
             continue
         try:

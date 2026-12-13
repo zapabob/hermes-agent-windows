@@ -72,8 +72,6 @@ export function ReviewPane() {
   const selectedPath = useStore($reviewSelectedPath)
   const diff = useStore($reviewDiff)
   const diffLoading = useStore($reviewDiffLoading)
-  const revertTarget = useStore($reviewRevertTarget)
-  const treeMode = useStore($reviewTreeMode)
   const scope = useStore($reviewScope)
   const pinned = useStore($reviewScopeCwd)
   const view = useStore($reviewView)
@@ -85,11 +83,6 @@ export function ReviewPane() {
     }
   }, [view])
   const historyLoading = useStore($reviewHistoryLoading)
-  const branchesLoading = useStore($scmBranchesLoading)
-  const tagsLoading = useStore($scmTagsLoading)
-  const stashesLoading = useStore($scmStashesLoading)
-  // Any of the three SCM lists refilling spins the rail's refresh affordance.
-  const scmLoading = branchesLoading || tagsLoading || stashesLoading
   // Stage / unstage / revert and the ship bar act on the working tree, so they
   // only apply to the uncommitted scope; branch / last-turn are read-only.
   const isUncommitted = scope === 'uncommitted'
@@ -100,8 +93,6 @@ export function ReviewPane() {
   // A repo (or a load that may reveal one) gets the header + scope chrome; the
   // SCM rail keeps the header (refresh button) even outside a repo.
   const showChrome = loading || historyLoading || isRepo || view === 'scm'
-  // `{ path: null }` → revert all; `{ path: '…' }` → revert one file.
-  const revertingAll = revertTarget?.path == null
   // Delay the skeletons so fast loads (most project switches) just blank → content
   // instead of flashing a jarring loading state.
   const showTreeSkeleton = useDelayedTrue(loading && !hasFiles)
@@ -118,92 +109,7 @@ export function ReviewPane() {
       )}
       data-slot="review-pane"
     >
-      {showChrome && (
-        <RightSidebarSectionHeader data-suppress-pane-reveal-side="">
-          <div className="flex min-w-0 flex-1">
-            {/* Pure self-naming label — redundant under a zone tab that already
-                says "review", so the zone header hides it (styles.css). */}
-            <SidebarPanelLabel data-pane-self-label="">{c.review}</SidebarPanelLabel>
-          </div>
-          <SegmentedControl
-            className="mr-1"
-            onChange={setReviewView}
-            options={[
-              { id: 'changes', label: c.changes },
-              { id: 'history', label: c.history },
-              { id: 'scm', label: c.scm }
-            ]}
-            sizing="content"
-            value={view}
-          />
-          {view === 'changes' && (
-            <>
-              <Tip label={treeMode === 'tree' ? c.viewAsList : c.viewAsTree}>
-                <Button
-                  aria-label={treeMode === 'tree' ? c.viewAsList : c.viewAsTree}
-                  className={ACTION_BTN}
-                  disabled={!hasFiles}
-                  onClick={toggleReviewTreeMode}
-                  size="icon-xs"
-                  variant="ghost"
-                >
-                  <Codicon name={treeMode === 'tree' ? 'list-flat' : 'list-tree'} size="0.8125rem" />
-                </Button>
-              </Tip>
-              <Tip label={c.stageAll}>
-                <Button
-                  aria-label={c.stageAll}
-                  className={ACTION_BTN}
-                  disabled={!hasFiles || !isUncommitted}
-                  onClick={() => void stageReviewFile(null).catch(err => notifyError(err, c.stageAll))}
-                  size="icon-xs"
-                  variant="ghost"
-                >
-                  <Codicon name="add" size="0.8125rem" />
-                </Button>
-              </Tip>
-              <Tip label={c.revertAll}>
-                <Button
-                  aria-label={c.revertAll}
-                  className={ACTION_BTN}
-                  disabled={!hasFiles || !isUncommitted}
-                  onClick={() => requestRevert(null)}
-                  size="icon-xs"
-                  variant="ghost"
-                >
-                  <Codicon name="discard" size="0.8125rem" />
-                </Button>
-              </Tip>
-            </>
-          )}
-          <Tip label={t.rightSidebar.refreshTree}>
-            <Button
-              aria-label={t.rightSidebar.refreshTree}
-              className={ACTION_BTN}
-              onClick={() => {
-                if (view === 'history') {
-                  void refreshReviewHistory()
-                } else if (view === 'scm') {
-                  void refreshScmRefs()
-                } else {
-                  void refreshReview()
-                }
-              }}
-              size="icon-xs"
-              variant="ghost"
-            >
-              <Codicon
-                name="refresh"
-                size="0.8125rem"
-                spinning={view === 'history' ? historyLoading : view === 'scm' ? scmLoading : loading}
-              />
-            </Button>
-          </Tip>
-          <Button aria-label={c.close} className={ACTION_BTN} onClick={closeReview} size="icon-xs" variant="ghost">
-            <Codicon name="close" size="0.8125rem" />
-          </Button>
-        </RightSidebarSectionHeader>
-      )}
+      {showChrome && <ReviewToolbar hasFiles={hasFiles} isUncommitted={isUncommitted} />}
 
       {pinned && (
         <div className="truncate px-2.5 py-1 font-mono text-[0.68rem] text-(--ui-text-secondary)" title={pinned}>
@@ -285,30 +191,148 @@ export function ReviewPane() {
 
       {view === 'changes' && <ReviewShipBar />}
 
-      <ConfirmDialog
-        confirmLabel={revertingAll ? c.revertAll : c.revert}
-        description={
-          <>
-            {revertingAll ? c.revertAllConfirm : c.revertConfirm}
-            {!revertingAll && revertTarget?.path && (
-              <span
-                className="mt-2 block truncate font-mono text-[0.7rem] text-(--ui-text-secondary)"
-                title={displayPath(revertTarget.path)}
-              >
-                {displayPath(revertTarget.path)}
-              </span>
-            )}
-          </>
-        }
-        destructive
-        // confirmRevert closes the dialog itself, then reverts in the
-        // background — so the failure lands in a toast, not inline.
-        dismissOnConfirm
-        onClose={cancelRevert}
-        onConfirm={() => confirmRevert().catch(err => void notifyError(err, c.revert))}
-        open={revertTarget !== undefined}
-        title={revertingAll ? c.revertAll : c.revert}
-      />
+      <RevertConfirmation />
     </aside>
+  )
+}
+
+interface ReviewToolbarProps {
+  hasFiles: boolean
+  isUncommitted: boolean
+}
+
+function ReviewToolbar({ hasFiles, isUncommitted }: ReviewToolbarProps) {
+  const { t } = useI18n()
+  const c = t.statusStack.coding
+  const treeMode = useStore($reviewTreeMode)
+  const view = useStore($reviewView)
+  const loading = useStore($reviewLoading)
+  const historyLoading = useStore($reviewHistoryLoading)
+  const branchesLoading = useStore($scmBranchesLoading)
+  const tagsLoading = useStore($scmTagsLoading)
+  const stashesLoading = useStore($scmStashesLoading)
+  // Any of the three SCM lists refilling spins the rail's refresh affordance.
+  const scmLoading = branchesLoading || tagsLoading || stashesLoading
+
+  return (
+    <RightSidebarSectionHeader data-suppress-pane-reveal-side="">
+      <div className="flex min-w-0 flex-1">
+        {/* Pure self-naming label — redundant under a zone tab that already
+            says "review", so the zone header hides it (styles.css). */}
+        <SidebarPanelLabel data-pane-self-label="">{c.review}</SidebarPanelLabel>
+      </div>
+      <SegmentedControl
+        className="mr-1"
+        onChange={setReviewView}
+        options={[
+          { id: 'changes', label: c.changes },
+          { id: 'history', label: c.history },
+          { id: 'scm', label: c.scm }
+        ]}
+        sizing="content"
+        value={view}
+      />
+      {view === 'changes' && (
+        <>
+          <Tip label={treeMode === 'tree' ? c.viewAsList : c.viewAsTree}>
+            <Button
+              aria-label={treeMode === 'tree' ? c.viewAsList : c.viewAsTree}
+              className={ACTION_BTN}
+              disabled={!hasFiles}
+              onClick={toggleReviewTreeMode}
+              size="icon-xs"
+              variant="ghost"
+            >
+              <Codicon name={treeMode === 'tree' ? 'list-flat' : 'list-tree'} size="0.8125rem" />
+            </Button>
+          </Tip>
+          <Tip label={c.stageAll}>
+            <Button
+              aria-label={c.stageAll}
+              className={ACTION_BTN}
+              disabled={!hasFiles || !isUncommitted}
+              onClick={() => void stageReviewFile(null).catch(err => notifyError(err, c.stageAll))}
+              size="icon-xs"
+              variant="ghost"
+            >
+              <Codicon name="add" size="0.8125rem" />
+            </Button>
+          </Tip>
+          <Tip label={c.revertAll}>
+            <Button
+              aria-label={c.revertAll}
+              className={ACTION_BTN}
+              disabled={!hasFiles || !isUncommitted}
+              onClick={() => requestRevert(null)}
+              size="icon-xs"
+              variant="ghost"
+            >
+              <Codicon name="discard" size="0.8125rem" />
+            </Button>
+          </Tip>
+        </>
+      )}
+      <Tip label={t.rightSidebar.refreshTree}>
+        <Button
+          aria-label={t.rightSidebar.refreshTree}
+          className={ACTION_BTN}
+          onClick={() => {
+            if (view === 'history') {
+              void refreshReviewHistory()
+            } else if (view === 'scm') {
+              void refreshScmRefs()
+            } else {
+              void refreshReview()
+            }
+          }}
+          size="icon-xs"
+          variant="ghost"
+        >
+          <Codicon
+            name="refresh"
+            size="0.8125rem"
+            spinning={view === 'history' ? historyLoading : view === 'scm' ? scmLoading : loading}
+          />
+        </Button>
+      </Tip>
+      <Button aria-label={c.close} className={ACTION_BTN} onClick={closeReview} size="icon-xs" variant="ghost">
+        <Codicon name="close" size="0.8125rem" />
+      </Button>
+    </RightSidebarSectionHeader>
+  )
+}
+
+function RevertConfirmation() {
+  const { t } = useI18n()
+  const c = t.statusStack.coding
+  const revertTarget = useStore($reviewRevertTarget)
+  // `{ path: null }` → revert all; `{ path: '…' }` → revert one file.
+  const revertingAll = revertTarget?.path == null
+
+  return (
+    <ConfirmDialog
+      confirmLabel={revertingAll ? c.revertAll : c.revert}
+      description={
+        <>
+          {revertingAll ? c.revertAllConfirm : c.revertConfirm}
+          {!revertingAll && revertTarget?.path && (
+            <span
+              className="mt-2 block truncate font-mono text-[0.7rem] text-(--ui-text-secondary)"
+              title={displayPath(revertTarget.path)}
+            >
+              {displayPath(revertTarget.path)}
+            </span>
+          )}
+        </>
+      }
+      destructive
+      // confirmRevert closes the dialog itself, then reverts in the
+      // background — so the failure lands in a toast, not inline.
+      dismissOnConfirm
+      onClose={cancelRevert}
+      onConfirm={() => confirmRevert().catch(err => void notifyError(err, c.revert))}
+      open={revertTarget !== undefined}
+      title={revertingAll ? c.revertAll : c.revert}
+    />
   )
 }

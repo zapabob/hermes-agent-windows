@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import logging
 import mmap
 import os
 import re
@@ -27,6 +28,8 @@ from .clamav_definitions import (
 )
 from .models import EngineState, Finding
 from .store import SecurityStore
+
+logger = logging.getLogger(__name__)
 
 
 MAX_CLAMAV_TIMEOUT_SECONDS = 120
@@ -229,6 +232,38 @@ class YaraEngine:
             reparse_flag and getattr(metadata, "st_file_attributes", 0) & reparse_flag
         )
 
+    def _read_rule(self, path: Path, metadata: os.stat_result, size: int) -> tuple[str, str, str | None]:
+        try:
+            digest = hashlib.sha256()
+            content = bytearray()
+            with path.open("rb") as handle:
+                opened = os.fstat(handle.fileno())
+                if self._identity(opened) != self._identity(metadata):
+                    return "", "", "rule_file_changed"
+                remaining = size
+                while remaining:
+                    chunk = handle.read(min(64 * 1024, remaining))
+                    if not chunk:
+                        return "", "", "rule_file_changed"
+                    content.extend(chunk)
+                    digest.update(chunk)
+                    remaining -= len(chunk)
+                after_handle = os.fstat(handle.fileno())
+            after_path = path.stat(follow_symlinks=False)
+        except (OSError, ValueError):
+            return "", "", "rule_file_error"
+        expected_identity = self._identity(metadata)
+        if any(
+            self._identity(item) != expected_identity
+            for item in (after_handle, after_path)
+        ):
+            return "", "", "rule_file_changed"
+        try:
+            source = bytes(content).decode("utf-8")
+        except UnicodeDecodeError:
+            return "", "", "rule_encoding_error"
+        return source, digest.hexdigest(), None
+
     def _read_inventory(self) -> tuple[dict[str, str], str | None, str | None]:
         sources: dict[str, str] = {}
         revision = hashlib.sha256()
@@ -269,35 +304,9 @@ class YaraEngine:
                     total_bytes += size
                     if total_bytes > MAX_YARA_TOTAL_BYTES:
                         return {}, "rule_total_size_limit", None
-                    try:
-                        digest = hashlib.sha256()
-                        content = bytearray()
-                        with path.open("rb") as handle:
-                            opened = os.fstat(handle.fileno())
-                            if self._identity(opened) != self._identity(metadata):
-                                return {}, "rule_file_changed", None
-                            remaining = size
-                            while remaining:
-                                chunk = handle.read(min(64 * 1024, remaining))
-                                if not chunk:
-                                    return {}, "rule_file_changed", None
-                                content.extend(chunk)
-                                digest.update(chunk)
-                                remaining -= len(chunk)
-                            after_handle = os.fstat(handle.fileno())
-                        after_path = path.stat(follow_symlinks=False)
-                    except (OSError, ValueError):
-                        return {}, "rule_file_error", None
-                    expected_identity = self._identity(metadata)
-                    if any(
-                        self._identity(item) != expected_identity
-                        for item in (after_handle, after_path)
-                    ):
-                        return {}, "rule_file_changed", None
-                    try:
-                        source = bytes(content).decode("utf-8")
-                    except UnicodeDecodeError:
-                        return {}, "rule_encoding_error", None
+                    source, digest, error = self._read_rule(path, metadata, size)
+                    if error:
+                        return {}, error, None
                     self._files.append(path)
                     key = path.stem
                     if key.casefold() in {existing.casefold() for existing in sources}:
@@ -307,7 +316,7 @@ class YaraEngine:
                     revision.update(b"\0")
                     revision.update(str(size).encode("ascii"))
                     revision.update(b"\0")
-                    revision.update(digest.hexdigest().encode("ascii"))
+                    revision.update(digest.encode("ascii"))
                     revision.update(b"\n")
         except OSError:
             return {}, "rule_directory_error", None
@@ -320,6 +329,7 @@ class YaraEngine:
         try:
             yara = importlib.import_module("yara")
         except Exception as exc:
+            logger.debug("YARA operation failed", exc_info=True)
             self._compile_errors.append(type(exc).__name__)
             self._compiled = None
             return
@@ -329,6 +339,7 @@ class YaraEngine:
                 yara.compile(source=source)
                 valid_sources[name] = source
             except Exception as exc:
+                logger.debug("YARA operation failed", exc_info=True)
                 self._compile_errors.append(f"{name}: {type(exc).__name__}")
         if not valid_sources:
             self._compiled = None
@@ -337,6 +348,7 @@ class YaraEngine:
             self._compiled = yara.compile(sources=valid_sources)
             self._compiled_revision = revision
         except Exception as exc:
+            logger.debug("YARA operation failed", exc_info=True)
             self._compile_errors.append(type(exc).__name__)
             self._compiled = None
             self._compiled_revision = None
@@ -364,7 +376,7 @@ class YaraEngine:
             self._compiled = None
             self._compiled_revision = None
             return [Finding(self.name, "YARA rule inventory incomplete", 0, EngineState.ENGINE_ERROR, {"reason": error})]
-        if not sources:
+        if not sources or revision is None:
             self._compiled = None
             self._compiled_revision = None
             return [Finding(self.name, "YARA unavailable", 0, EngineState.SCANNER_UNAVAILABLE)]
@@ -395,6 +407,7 @@ class YaraEngine:
             else:
                 matches = self._compiled.match(str(path), timeout=self.timeout)
         except Exception as exc:
+            logger.debug("YARA operation failed", exc_info=True)
             return [Finding(self.name, "YARA scan error", 0, EngineState.ENGINE_ERROR, {"error": type(exc).__name__})]
         findings: list[Finding] = []
         overflow = len(matches) > MAX_YARA_MATCHES

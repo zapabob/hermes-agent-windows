@@ -63,6 +63,27 @@ class DirectoryWalkReport:
             self.reasons.add(reason)
 
 
+def _validated_root(root: Path, report: DirectoryWalkReport) -> Path | None:
+    try:
+        root = absolute_path_without_reparse(root)
+        root_metadata = root.stat(follow_symlinks=False)
+    except ReparsePathError:
+        report.mark("root_reparse_point")
+        return None
+    except OSError:
+        report.mark("root_stat_error", error=True)
+        return None
+    root_attributes = getattr(root_metadata, "st_file_attributes", 0)
+    if stat.S_ISLNK(root_metadata.st_mode) or root_attributes & getattr(
+        stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0
+    ):
+        report.mark("root_reparse_point")
+        return None
+    if not stat.S_ISDIR(root_metadata.st_mode):
+        return None
+    return root
+
+
 def iter_regular_files(
     root: Path,
     report: DirectoryWalkReport,
@@ -74,23 +95,10 @@ def iter_regular_files(
     is_reparse: Callable[[Path], bool] | None = None,
 ) -> Iterator[Path]:
     """Yield regular files with explicit global limits and incomplete reporting."""
-    try:
-        root = absolute_path_without_reparse(root)
-        root_metadata = root.stat(follow_symlinks=False)
-    except ReparsePathError:
-        report.mark("root_reparse_point")
+    root_path = _validated_root(root, report)
+    if root_path is None:
         return
-    except OSError:
-        report.mark("root_stat_error", error=True)
-        return
-    root_attributes = getattr(root_metadata, "st_file_attributes", 0)
-    if stat.S_ISLNK(root_metadata.st_mode) or root_attributes & getattr(
-        stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0
-    ):
-        report.mark("root_reparse_point")
-        return
-    if not stat.S_ISDIR(root_metadata.st_mode):
-        return
+    root = root_path
     pending: list[tuple[Path, int]] = [(root, 0)]
     report.directories += 1
     if max_directories < 1:

@@ -582,7 +582,7 @@ def _collect_listeners(api_port: int, expected_api_pid: int | None = None) -> di
             api_addresses.add(address)
             if type(connection.pid) is int:
                 api_pids.add(connection.pid)
-    records.sort(key=lambda row: (row["port"] != api_port, row["exposure"] != "network", str(row["address"]), int(row["port"])))
+    records.sort(key=lambda row: (row["port"] != api_port, row["exposure"] != "network", str(row["address"]), int(str(row["port"]))))
     owner_verified = None
     if type(expected_api_pid) is int:
         owner_verified = bool(api_pids) and api_pids == {expected_api_pid}

@@ -1470,8 +1470,12 @@ function AppearanceSettingsDetail({ search, subpage }: AppearanceSettingsDetailP
       {show('window-layout') && <AppearanceWindowLayoutSettings />}
       {show('chat-display') && <AppearanceChatPresentationSettings />}
 
-      {show('window-layout') && <WallpaperRow />}
-      {show('window-layout') && <BackdropRow />}
+      {show('window-layout') && (
+        <>
+          <WallpaperRow />
+          <BackdropRow />
+        </>
+      )}
       {show('chat-display') && <ThreadTimelineRow />}
 
       <AppearanceBehaviorSettings subpage={subpage} />
@@ -1479,10 +1483,7 @@ function AppearanceSettingsDetail({ search, subpage }: AppearanceSettingsDetailP
   )
 
   const petRow = show('pet') && (
-    <div
-      className={cn(subpage === undefined ? 'mt-6' : 'global-settings-card-body')}
-      id={settingElementId(ids.pet)}
-    >
+    <div className={cn(subpage === undefined ? 'mt-6' : 'global-settings-card-body')} id={settingElementId(ids.pet)}>
       <PetSettings />
     </div>
   )
@@ -1518,9 +1519,7 @@ function AppearanceSettingsDetail({ search, subpage }: AppearanceSettingsDetailP
           </>
         )}
 
-        <div className={subpage === undefined ? 'mt-2' : undefined}>
-          {bodyRows}
-        </div>
+        <div className={subpage === undefined ? 'mt-2' : undefined}>{bodyRows}</div>
       </div>
 
       {petRow}

@@ -162,9 +162,9 @@ def _spawn_detached_update(hermes_cmd, output_path, exit_code_path) -> None:
     # calls os.setsid() in the child.
     setsid_bin = shutil.which("setsid")
     argv = [setsid_bin, "bash", "-c", update_cmd] if setsid_bin else ["bash", "-c", update_cmd]
-    # detached-spawn: ok — /update runs `hermes update`, which must outlive the gateway it restarts
     from hermes_cli._subprocess_compat import windows_hide_flags
 
+    # detached-spawn: ok — /update runs `hermes update`, which must outlive the gateway it restarts
     proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
                             # windows_hide_flags: a console-less Windows gateway's bash child must not
                             # flash a console (CREATE_NO_WINDOW on Windows, 0 on POSIX; #54220/#56747).

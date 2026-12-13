@@ -21,6 +21,7 @@ import re
 import secrets
 import sqlite3
 import subprocess
+from hermes_cli._subprocess_compat import windows_hide_flags
 import sys
 import logging
 import time
@@ -92,11 +93,8 @@ def _env_int(name: str, default: int, *, minimum: int = 0) -> int:
 def _git_out(cwd: Path, *args: str, timeout: int = 30) -> Optional[str]:
     """Run ``git -C cwd args`` and return stripped stdout, or ``None`` on any failure / empty output."""
     try:
-        from hermes_cli._subprocess_compat import windows_hide_flags
-
         result = subprocess.run(
-            ["git", "-C", str(cwd), *args],
-            capture_output=True, stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
+            ["git", "-C", str(cwd), *args], capture_output=True, stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
             timeout=timeout, check=False, creationflags=windows_hide_flags(),
         )
     except Exception:

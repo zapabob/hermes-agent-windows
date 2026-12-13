@@ -39,7 +39,7 @@ RECORD_FIELDS = frozenset({"id", "raw_text", "revision", "status", "source", "hi
 def _fake_embed(text: str, model: str) -> list[float]:
     """A deterministic, model-scoped embedding: same text + model -> same vector,
     different models -> different vectors. 8 floats is enough to observe the contract."""
-    seed = hashlib.sha256(f"{model}:{text}".encode("utf-8")).digest()
+    seed = hashlib.sha256(f"{model}:{text}".encode()).digest()
     return [b / 255.0 for b in seed[:8]]
 
 

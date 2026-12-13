@@ -112,6 +112,19 @@ def _definition_digest(path: Path, expected_identity: tuple[int, int, int, int, 
     return digest.hexdigest()
 
 
+def _definition_root(directory: Path) -> tuple[Path, os.stat_result]:
+    try:
+        root = absolute_path_without_reparse(directory)
+        root_before = root.stat(follow_symlinks=False)
+    except FileNotFoundError as exc:
+        raise DefinitionInventoryError("definition_directory_missing") from exc
+    except (OSError, ReparsePathError) as exc:
+        raise DefinitionInventoryError("definition_directory_unavailable") from exc
+    if _is_reparse(root_before) or not stat.S_ISDIR(root_before.st_mode):
+        raise DefinitionInventoryError("invalid_definition_directory")
+    return root, root_before
+
+
 def inventory_clamav_definitions(
     directory: Path,
     *,
@@ -125,16 +138,7 @@ def inventory_clamav_definitions(
     file_limit = MAX_DEFINITION_FILES if max_files is None else max_files
     per_file_limit = MAX_DEFINITION_FILE_BYTES if max_file_bytes is None else max_file_bytes
     total_limit = MAX_DEFINITION_TOTAL_BYTES if max_total_bytes is None else max_total_bytes
-    try:
-        root = absolute_path_without_reparse(directory)
-        root_before = root.stat(follow_symlinks=False)
-    except FileNotFoundError as exc:
-        raise DefinitionInventoryError("definition_directory_missing") from exc
-    except (OSError, ReparsePathError) as exc:
-        raise DefinitionInventoryError("definition_directory_unavailable") from exc
-    if _is_reparse(root_before) or not stat.S_ISDIR(root_before.st_mode):
-        raise DefinitionInventoryError("invalid_definition_directory")
-
+    root, root_before = _definition_root(directory)
     try:
         entries = os.scandir(root)
     except OSError as exc:

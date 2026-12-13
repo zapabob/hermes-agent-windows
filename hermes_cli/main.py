@@ -1953,7 +1953,6 @@ def cmd_security(args):
         code = cmd_security_audit(args)
         sys.exit(int(code or 0))
     from hermes_cli.security.cli import command
-
     sys.exit(command(args))
 
 

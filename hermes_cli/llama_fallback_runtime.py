@@ -42,6 +42,9 @@ from urllib.parse import urlparse
 from urllib.request import urlopen
 
 from hermes_constants import get_hermes_home
+from hermes_cli._startup_fast import project_root_str
+from hermes_cli._subprocess_compat import windows_hide_flags
+from terminal_backends.local import utility_subprocess_env
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +119,7 @@ def _env_int(name: str, default: int) -> int:
 
 
 def _project_root() -> Path:
-    return Path(__file__).resolve().parent.parent
+    return Path(project_root_str())
 
 
 def _load_config() -> dict[str, Any]:
@@ -489,6 +492,16 @@ def _build_server_args(settings: LlamaFallbackSettings) -> list[str]:
     return args
 
 
+def _server_env() -> dict[str, str]:
+    env = utility_subprocess_env()
+    for key in ("CUDA_VISIBLE_DEVICES", "CUDA_DEVICE_ORDER", "GGML_CUDA_ENABLE_UNIFIED_MEMORY",
+                "HERMES_LLAMA_SERVER_EXE", "HERMES_LLAMA_FALLBACK_PORT", "HERMES_LLAMA_FALLBACK_ALIAS",
+                "HERMES_LLAMA_PORT", "HERMES_LLAMA_ALIAS"):
+        if key in os.environ:
+            env[key] = os.environ[key]
+    return env
+
+
 def _start_via_powershell(settings: LlamaFallbackSettings) -> None:
     if settings.launcher == "local_secretary":
         script_name = (
@@ -500,7 +513,7 @@ def _start_via_powershell(settings: LlamaFallbackSettings) -> None:
         if not script_path.exists():
             raise FileNotFoundError(f"local secretary launcher not found: {script_path}")
 
-        env = os.environ.copy()
+        env = _server_env()
         env.setdefault("HERMES_LLAMA_SERVER_EXE", settings.server_exe)
         if settings.port == 8081:
             env.setdefault("HERMES_LLAMA_FALLBACK_PORT", str(settings.port))
@@ -522,7 +535,8 @@ def _start_via_powershell(settings: LlamaFallbackSettings) -> None:
             str(settings.wait_seconds),
         ]
         completed = subprocess.run(
-            cmd, capture_output=True, text=True, check=False, env=env
+            cmd, capture_output=True, text=True, check=False, env=env, timeout=max(1, settings.wait_seconds) + 30,
+            creationflags=windows_hide_flags()
         )
         if completed.returncode != 0:
             detail = (completed.stderr or completed.stdout or "").strip()
@@ -564,7 +578,9 @@ def _start_via_powershell(settings: LlamaFallbackSettings) -> None:
         "-WaitSeconds",
         str(settings.wait_seconds),
     ]
-    completed = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+    completed = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                               check=False, env=_server_env(), timeout=max(1, settings.wait_seconds) + 30,
+                               creationflags=windows_hide_flags())
     if completed.returncode != 0:
         detail = (completed.stderr or completed.stdout or "").strip()
         raise RuntimeError(detail or f"powershell launcher exited {completed.returncode}")
@@ -586,6 +602,10 @@ def _start_direct(settings: LlamaFallbackSettings) -> None:
             [settings.server_exe, *_build_server_args(settings)],
             stdout=stdout_f,
             stderr=stderr_f,
+            env=_server_env(),
+            stdin=subprocess.DEVNULL,
+            creationflags=windows_hide_flags(),
+            # detached-spawn: ok — the shared model server stays up after the launching CLI exits
             start_new_session=True,
         )
 

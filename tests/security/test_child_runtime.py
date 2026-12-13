@@ -5,6 +5,7 @@ import sys
 import pytest
 
 from agent import terminal_env_registry
+from hermes_cli.llama_fallback_runtime import _server_env
 from hermes_cli.security.bounded_process import run_bounded
 from terminal_backends.local import _make_run_env, build_subprocess_env
 from tools.code_execution_env import _probe_python, _scrub_child_env
@@ -37,3 +38,13 @@ def test_backend_reserved_names_stay_with_the_provider(monkeypatch):
     ):
         assert "SAMPLE_SETTING" not in child
         assert child["PROJECT_LABEL"] == "example"
+
+
+def test_offline_server_retains_device_choice_without_ambient_settings(monkeypatch):
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0")
+    monkeypatch.setenv("SAMPLE_SERVICE_SETTING", "parent-only")
+    monkeypatch.setenv("PYTHONPATH", "parent-only")
+    env = _server_env()
+    assert env["CUDA_VISIBLE_DEVICES"] == "0"
+    assert "SAMPLE_SERVICE_SETTING" not in env
+    assert "PYTHONPATH" not in env
