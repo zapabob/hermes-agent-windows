@@ -1,4 +1,5 @@
 import type { GatewayWsUrlResult } from '@hermes/shared'
+import type { HermesWallpaper } from '@hermes/shared/skin'
 import type { HermesSkin } from '@hermes/shared/skin'
 import type { TranslucencyState } from '@hermes/shared/translucency'
 
@@ -485,6 +486,7 @@ declare global {
       /** Main-process fact: this app launch's id, the same in every window until the app quits. */
       launchId?: string
       /** Sanitized local `display.skin`, available before any gateway connects. */
+      localWallpapers?: (profile: string, name?: string) => Promise<HermesWallpaper[]>
       localSkin?: { profile: string; skin: HermesSkin } | null
       /** This machine's shared UI preferences store (#145213): preload IPC natively,
        *  `/api/ui-preferences` on the Webapp. */

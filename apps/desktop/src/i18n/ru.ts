@@ -613,6 +613,11 @@ export const ruOverrides = {
         window: 'Всё окно',
         sidebar: 'Только боковая панель'
       },
+      wallpaper: 'Фон чата',
+      followSkin: 'Фон темы',
+      containImage: 'Вписать',
+      coverImage: 'Заполнить',
+      dimImage: 'Затемнение',
       backdropTitle: 'Фон чата',
       backdropDesc: 'Блёклый силуэт позади диалога.',
       userBubbleTitle: 'Пузырь сообщения',

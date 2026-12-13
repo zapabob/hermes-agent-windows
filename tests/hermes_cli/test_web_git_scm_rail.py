@@ -11,11 +11,14 @@ import subprocess
 import pytest
 
 from hermes_cli import web_git
+from hermes_cli._subprocess_compat import windows_hide_flags
 
 
 def git(repo, *args, env=None):
     return subprocess.run(
         ["git", "-C", str(repo), *args],
+        stdin=subprocess.DEVNULL,
+        creationflags=windows_hide_flags(),
         capture_output=True,
         text=True,
         check=True,
@@ -261,7 +264,10 @@ def test_fetch_rejects_invalid_remote_names(scm_repo, remote):
 
 def test_fetch_all_then_remote_roundtrip(scm_repo, tmp_path):
     origin = tmp_path / "origin.git"
-    subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True, timeout=10)
+    subprocess.run(
+        ["git", "init", "-q", "--bare", str(origin)], check=True, timeout=10, capture_output=True,
+        stdin=subprocess.DEVNULL, creationflags=windows_hide_flags(),
+    )
     git(scm_repo, "remote", "add", "origin", str(origin))
     git(scm_repo, "push", "-q", "-u", "origin", "main")
 

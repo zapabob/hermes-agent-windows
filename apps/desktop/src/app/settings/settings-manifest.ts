@@ -248,6 +248,11 @@ export const SETTINGS_MANIFEST = {
       ...appearanceSetting('window-layout', ['opacity', 'transparent', 'glass', 'blur'], 'translucency'),
       available: () => TRANSLUCENCY_SUPPORTED
     },
+    wallpaper: {
+      subpage: 'window-layout',
+      keywords: ['wallpaper', 'background image', 'chat image', '背景画像', '壁紙'],
+      copy: t => ({ label: t.settings.appearance.wallpaper, description: t.settings.appearance.followSkin })
+    },
     backdrop: appearanceSetting('window-layout', ['background', 'blur'], 'backdrop'),
     fileBrowser: appearanceSetting(
       'window-layout',

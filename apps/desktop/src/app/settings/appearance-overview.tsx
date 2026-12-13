@@ -29,6 +29,7 @@ import {
 } from './settings-page-search'
 import { forHost, useSettingsPagesCopy } from './settings-pages-copy'
 import { useSettingDeepLink } from './use-setting-deep-link'
+import { WallpaperRow } from './wallpaper-row'
 
 const ids = SETTING_IDS.appearance
 
@@ -93,6 +94,7 @@ export function AppearanceOverview({ advanced, search }: AppearanceOverviewProps
             </div>
           </div>
           <MakeItYours />
+          <WallpaperRow />
         </section>
 
         <SettingsGroup meta={forHost(pages.savedHere)} title={copy.reading}>

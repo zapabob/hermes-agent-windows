@@ -171,15 +171,16 @@ def start_pytest(
     proc = subprocess.Popen(
         [sys.executable, "-m", "pytest", str(file), *pytest_args],
         cwd=repo_root,
+        # A Windows background launcher may have no valid console input for
+        # grandchildren (e.g. Git). Match the non-interactive pooled runner.
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True, encoding="utf-8", errors="replace",
         env=env,
-        # POSIX: place the child at the head of its own process group so
-        # _kill_tree can SIGKILL the group atomically.
-        # Windows: this maps to CREATE_NEW_PROCESS_GROUP in CPython 3.12+;
-        # _kill_tree handles the Windows path via taskkill /F /T.
-        start_new_session=True,
+        # A background test job must not allocate a visible Windows console.
+        start_new_session=os.name != "nt",
+        creationflags=(subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW) if os.name == "nt" else 0,
     )
     # Capture the pgid NOW, before the leader can exit and be reaped. Once
     # the leader is reaped, os.getpgid(proc.pid) raises ProcessLookupError

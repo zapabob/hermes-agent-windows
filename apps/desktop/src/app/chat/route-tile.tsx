@@ -33,6 +33,7 @@ import {
   InboxView,
   MessagingView,
   ProfilesView,
+  SecurityView,
   SettingsView
 } from '../page-views'
 import {
@@ -46,6 +47,7 @@ import {
   MESSAGING_ROUTE,
   PROFILES_ROUTE,
   ROUTES_AREA,
+  SECURITY_ROUTE,
   SETTINGS_ROUTE
 } from '../routes'
 
@@ -61,6 +63,7 @@ interface BuiltinPage {
 
 // Built-in page views + their pane titles, keyed by route.
 const BUILTIN_PAGES: Record<string, BuiltinPage> = {
+  [SECURITY_ROUTE]: { render: () => <SecurityView />, title: 'Security Center', label: t => t.security.title },
   [ARTIFACTS_ROUTE]: { render: () => <ArtifactsView />, title: 'Artifacts', label: t => t.sidebar.nav.artifacts },
   [MESSAGING_ROUTE]: { render: () => <MessagingView />, title: 'Messaging', label: t => t.sidebar.nav.messaging },
   [CONNECTIONS_ROUTE]: {

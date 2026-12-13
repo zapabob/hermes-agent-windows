@@ -17,6 +17,7 @@ export const CONNECTIONS_ROUTE = '/connections'
 export const CAPABILITIES_ROUTE = '/capabilities'
 export const MESSAGING_ROUTE = '/messaging'
 export const WEBHOOKS_ROUTE = '/webhooks'
+export const SECURITY_ROUTE = '/security'
 export const ARTIFACTS_ROUTE = '/artifacts'
 export const CRON_ROUTE = '/cron'
 export const INBOX_ROUTE = '/inbox'
@@ -43,6 +44,7 @@ export type AppView =
   | 'inbox'
   | 'messaging'
   | 'profiles'
+  | 'security'
   | 'settings'
   | 'starmap'
   | 'webhooks'
@@ -60,6 +62,7 @@ export type AppRouteId =
   | 'messaging'
   | 'new'
   | 'profiles'
+  | 'security'
   | 'settings'
   | 'starmap'
   | 'webhooks'
@@ -79,6 +82,7 @@ export const APP_ROUTES = [
   { id: 'capabilities', path: CAPABILITIES_ROUTE, view: 'capabilities' },
   { id: 'messaging', path: MESSAGING_ROUTE, view: 'messaging' },
   { id: 'webhooks', path: WEBHOOKS_ROUTE, view: 'webhooks' },
+  { id: 'security', path: SECURITY_ROUTE, view: 'security' },
   { id: 'artifacts', path: ARTIFACTS_ROUTE, view: 'artifacts' },
   { id: 'cron', path: CRON_ROUTE, view: 'cron' },
   { id: 'inbox', path: INBOX_ROUTE, view: 'inbox' },

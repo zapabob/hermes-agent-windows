@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
   assumeFreshInstall: launchFlags?.assumeFreshInstall === true,
   // This app launch's id: the same in every window until the app quits.
   launchId: typeof launchFlags?.launchId === 'string' ? launchFlags.launchId : undefined,
+  localWallpapers: (profile, name) => ipcRenderer.invoke('hermes:skin:wallpapers', profile, name),
   localSkin: localSkin && typeof localSkin === 'object' ? localSkin : null,
   uiPreferences: {
     snapshot: uiPreferencesSnapshot && typeof uiPreferencesSnapshot === 'object' ? uiPreferencesSnapshot : null,

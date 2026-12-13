@@ -128,7 +128,7 @@ export interface HandoffFailResponse {
 }
 
 export type SidebarNavId =
-  'artifacts' | 'capabilities' | 'command-center' | 'cron' | 'inbox' | 'messaging' | 'new-session' | 'settings'
+  'artifacts' | 'capabilities' | 'command-center' | 'cron' | 'git' | 'inbox' | 'messaging' | 'new-session' | 'security' | 'settings'
 
 export interface SidebarNavItem extends Tiered {
   /** Built-in view id, or a contributed row's namespaced contribution id. */
@@ -136,7 +136,7 @@ export interface SidebarNavItem extends Tiered {
   label: string
   icon: React.ComponentType<{ className?: string }>
   route?: string
-  action?: 'new-session'
+  action?: 'git' | 'new-session'
   /** Keybind action id — when set, the tooltip shows the keybind hint. */
   keybindActionId?: string
 }

@@ -52,12 +52,12 @@ function makeRepo() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-desktop-git-status-'))
 
   tempDirs.push(dir)
-  execFileSync('git', ['init', '-q'], { cwd: dir })
-  execFileSync('git', ['config', 'user.email', 'hermes-test@example.com'], { cwd: dir })
-  execFileSync('git', ['config', 'user.name', 'Hermes Test'], { cwd: dir })
+  execFileSync('git', ['init', '-q'], { cwd: dir, windowsHide: true })
+  execFileSync('git', ['config', 'user.email', 'hermes-test@example.com'], { cwd: dir, windowsHide: true })
+  execFileSync('git', ['config', 'user.name', 'Hermes Test'], { cwd: dir, windowsHide: true })
   fs.writeFileSync(path.join(dir, 'tracked.txt'), 'tracked\n')
-  execFileSync('git', ['add', 'tracked.txt'], { cwd: dir })
-  execFileSync('git', ['commit', '-qm', 'initial'], { cwd: dir })
+  execFileSync('git', ['add', 'tracked.txt'], { cwd: dir, windowsHide: true })
+  execFileSync('git', ['commit', '-qm', 'initial'], { cwd: dir, windowsHide: true })
 
   return dir
 }
@@ -70,14 +70,14 @@ test('review diffs stay plain unified text whatever the repo sets for color and 
   const dir = makeRepo()
 
   fs.writeFileSync(path.join(dir, 'tracked.txt'), 'a\n\nb\n')
-  execFileSync('git', ['commit', '-qam', 'three lines'], { cwd: dir })
+  execFileSync('git', ['commit', '-qam', 'three lines'], { cwd: dir, windowsHide: true })
 
   for (const [key, value] of [
     ['color.ui', 'always'],
     ['color.diff', 'always'],
     ['diff.suppressBlankEmpty', 'true']
   ]) {
-    execFileSync('git', ['config', key, value], { cwd: dir })
+    execFileSync('git', ['config', key, value], { cwd: dir, windowsHide: true })
   }
 
   fs.writeFileSync(path.join(dir, 'tracked.txt'), 'A\n\nB\n')
@@ -190,7 +190,7 @@ function makeRepoWithSshRemote() {
 
   tempDirs.push(toolDir)
 
-  execFileSync('git', ['remote', 'add', 'origin', 'ssh://git@example.invalid/repo.git'], { cwd: dir })
+  execFileSync('git', ['remote', 'add', 'origin', 'ssh://git@example.invalid/repo.git'], { cwd: dir, windowsHide: true })
   fs.writeFileSync(sshScript, `#!/bin/sh\necho "$@" > "${marker}"\nexit 1\n`, { mode: 0o755 })
 
   return { dir, marker, sshScript }
@@ -233,7 +233,7 @@ test.skipIf(process.platform === 'win32')(
     // The host tuple is the only path that hands simple-git an explicit env,
     // which simple-git 4 rejects when it carries a guarded key. Drive it for real
     // with the python host script.
-    execFileSync(HOST_PYTHON, ['--version'], { stdio: 'ignore' })
+    execFileSync(HOST_PYTHON, ['--version'], { stdio: 'ignore', windowsHide: true })
 
     const { dir, marker, sshScript } = makeRepoWithSshRemote()
     const actualNoConsole = await vi.importActual<typeof NoConsoleGit>('./no-console-git')
@@ -409,8 +409,8 @@ test('reviewHistory returns bounded, newest-first commit metadata', async () => 
   const dir = makeRepo()
 
   fs.writeFileSync(path.join(dir, 'history.txt'), 'second\n')
-  execFileSync('git', ['add', 'history.txt'], { cwd: dir })
-  execFileSync('git', ['commit', '-qm', 'add history fixture'], { cwd: dir })
+  execFileSync('git', ['add', 'history.txt'], { cwd: dir, windowsHide: true })
+  execFileSync('git', ['commit', '-qm', 'add history fixture'], { cwd: dir, windowsHide: true })
 
   const commits = await reviewHistory(dir, 2, 'git')
 
@@ -434,8 +434,8 @@ test('reviewHistoryDiff returns one selected commit and rejects revision express
   const dir = makeRepo()
 
   fs.writeFileSync(path.join(dir, 'history.txt'), 'second\n')
-  execFileSync('git', ['add', 'history.txt'], { cwd: dir })
-  execFileSync('git', ['commit', '-qm', 'add history fixture'], { cwd: dir })
+  execFileSync('git', ['add', 'history.txt'], { cwd: dir, windowsHide: true })
+  execFileSync('git', ['commit', '-qm', 'add history fixture'], { cwd: dir, windowsHide: true })
 
   const [commit] = await reviewHistory(dir, 1, 'git')
   const diff = await reviewHistoryDiff(dir, commit.sha, 'git')

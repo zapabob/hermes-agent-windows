@@ -156,6 +156,7 @@ import { adoptNewSessionDraft } from './draft-adoption'
 import { paintFallbackRecovery, recoverFallbackInFlightTurn } from './fallback-journal-recovery'
 import { type FreshSessionDraftOptions, normalizeNewChatWorkspaceTarget } from './fresh-draft-options'
 import { applyNewSessionTitle } from './new-session-title'
+import { openSidebarGit } from './open-sidebar-git'
 import type { BranchLoadedSessionOptions, BranchTarget, SessionActionsOptions } from './options'
 import {
   buildNewSessionTileCreate,
@@ -854,6 +855,12 @@ export function useSessionActions({
 
   const selectSidebarItem = useCallback(
     (item: SidebarNavItem) => {
+      if (item.action === 'git') {
+        void openSidebarGit(navigate).catch(error => notifyError(error, 'Git'))
+
+        return
+      }
+
       if (item.action === 'new-session') {
         prepareDefaultNewSession()
         setWorkspaceScope('sessions')

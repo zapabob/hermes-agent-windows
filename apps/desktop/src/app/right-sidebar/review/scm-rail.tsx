@@ -2,6 +2,7 @@ import { useStore } from '@nanostores/react'
 import type { FormEvent, ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
 
+import { PageSectionHeader } from '@/app/redesign/page-section'
 import { ActionStatus } from '@/components/ui/action-status'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
@@ -43,6 +44,7 @@ import {
   scmTagCreate,
   scmTagDelete
 } from '@/store/scm-refs'
+import { usePortalShell } from '@/store/shell-variant'
 
 function skeleton(loading: boolean, empty: boolean) {
   if (!loading || !empty) {
@@ -235,15 +237,25 @@ function ScmSection({
   label: string
   children: ReactNode
 }) {
+  const portal = usePortalShell()
+
   return (
-    <section>
-      <header className="flex items-center gap-1.5 px-2.5 pb-1 pt-2.5">
-        <span className="text-[0.64rem] font-semibold uppercase tracking-wide text-(--ui-text-tertiary)">{label}</span>
-        <span className="rounded-full bg-(--ui-bg-tertiary) px-1.5 text-[0.58rem] text-(--ui-text-tertiary)">
-          {count}
-        </span>
-        {action ? <span className="ml-auto flex items-center">{action}</span> : null}
-      </header>
+    <section aria-label={label}>
+      {portal ? (
+        <div className="px-3 pb-1 pt-3">
+          <PageSectionHeader action={action} meta={count} title={label} />
+        </div>
+      ) : (
+        <header className="flex items-center gap-1.5 px-2.5 pb-1 pt-2.5">
+          <span className="text-[0.64rem] font-semibold uppercase tracking-wide text-(--ui-text-tertiary)">
+            {label}
+          </span>
+          <span className="rounded-full bg-(--ui-bg-tertiary) px-1.5 text-[0.58rem] text-(--ui-text-tertiary)">
+            {count}
+          </span>
+          {action ? <span className="ml-auto flex items-center">{action}</span> : null}
+        </header>
+      )}
       {children}
     </section>
   )
@@ -267,7 +279,7 @@ function ScmRow({
       </span>
       {meta}
       {actions ? (
-        <span className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/row:opacity-100">
+        <span className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100">
           {actions}
         </span>
       ) : null}

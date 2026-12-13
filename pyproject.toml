@@ -776,6 +776,8 @@ include = [
 [tool.setuptools.package-data]
 hermes_cli = [
   "observability/schemas/*.json",
+  "security/security-feeds.json",
+  "security/rules/*.yar",
   "data/*.json",
   "local_runtime/*.json",
   "process_supervisor.sh",

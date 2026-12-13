@@ -5,7 +5,7 @@ import path from 'node:path'
 
 import { test } from 'vitest'
 
-import { localSkinHome, readLocalDisplaySkin, readLocalSkinPayload } from './local-skin'
+import { localSkinHome, localWallpapers, readLocalDisplaySkin, readLocalSkinPayload } from './local-skin'
 
 function makeHome() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-local-skin-'))
@@ -142,6 +142,36 @@ test('handles alias-heavy YAML without expanding exponentially', () => {
 
     fs.writeFileSync(path.join(home, 'config.yaml'), aliasHeavy)
     assert.deepEqual(readLocalDisplaySkin(home, null), { name: 'mono' })
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('skin gallery lists metadata only and loads the selected local image with its overlay', async () => {
+  const home = makeHome()
+  try {
+    const dir = path.join(home, 'skins')
+    const image = path.join(dir, 'portrait.png')
+    fs.mkdirSync(dir)
+    fs.writeFileSync(image, 'png data')
+    fs.writeFileSync(
+      path.join(dir, 'twilight-hakua.yaml'),
+      'background_image: ' +
+        JSON.stringify(image) +
+        '\nbackground_overlay: "#120a22ba"\nbackground_image_fit: contain\n'
+    )
+    fs.writeFileSync(path.join(home, 'outside.png'), 'outside')
+    fs.writeFileSync(path.join(dir, 'bad.yaml'), 'background_image: ../outside.png\n')
+    fs.writeFileSync(path.join(dir, 'web.yaml'), 'background_image: https://localhost/test.png\n')
+    const items = await localWallpapers(home)
+    assert.deepEqual(items, [
+      { name: 'twilight-hakua', fit: 'contain', position: 'center', overlay: '#120a22ba', src: '' }
+    ])
+    assert.deepEqual(await localWallpapers(home, '../outside'), [])
+    assert.deepEqual(await localWallpapers(home, 'bad'), [])
+    const [selected] = await localWallpapers(home, 'twilight-hakua')
+    assert.equal(selected.src, 'data:image/png;base64,' + Buffer.from('png data').toString('base64'))
+    assert.deepEqual(await localWallpapers(localSkinHome(home, 'another')), [])
   } finally {
     fs.rmSync(home, { recursive: true, force: true })
   }

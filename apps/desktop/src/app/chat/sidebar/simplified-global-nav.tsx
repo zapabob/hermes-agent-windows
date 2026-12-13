@@ -66,6 +66,7 @@ import {
   isOverlayView,
   NEW_CHAT_ROUTE,
   PROFILES_ROUTE,
+  SECURITY_ROUTE,
   sessionRoute,
   SETTINGS_ROUTE
 } from '../../routes'
@@ -136,7 +137,7 @@ interface RailButtonProps {
   alert?: string
   count?: number
   label: string
-  metric: IaAction
+  metric: IaAction | null
   onNavigate: () => void
   panel: null | PanelToggle
   /** Where the splash points; unset falls back to `area`, null keeps this button off the map. */
@@ -160,7 +161,7 @@ function RailButton({
   spot
 }: RailButtonProps) {
   const handleClick = () => {
-    recordIaAction(metric)
+    if (metric) {recordIaAction(metric)}
 
     if (panel) {
       panel.toggle()
@@ -206,7 +207,15 @@ function RailButton({
   return (
     <Tip
       disabled={!collapsed}
-      label={panel ? <TipKeybindLabel actionId="view.toggleSidebar" text={panel.label} /> : alert ? `${label} · ${alert}` : label}
+      label={
+        panel ? (
+          <TipKeybindLabel actionId="view.toggleSidebar" text={panel.label} />
+        ) : alert ? (
+          `${label} · ${alert}`
+        ) : (
+          label
+        )
+      }
       placement="left-rail"
     >
       {row}
@@ -551,7 +560,9 @@ function useGlobalNavResize() {
       }
 
       if (
-        document.querySelector('[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"], [aria-modal="true"]') !== null
+        document.querySelector(
+          '[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"], [aria-modal="true"]'
+        ) !== null
       ) {
         return
       }
@@ -930,6 +941,26 @@ export function SimplifiedGlobalNav({ onNavigate, footer }: SimplifiedGlobalNavP
       metric: 'ia.rail.artifacts',
       spot: undefined
     },
+    {
+      id: 'git',
+      label: 'Git',
+      icon: 'source-control',
+      area: 'git',
+      action: 'git',
+      active: false,
+      metric: null,
+      spot: undefined
+    },
+    {
+      id: 'security',
+      label: t.security.title,
+      icon: 'shield',
+      area: 'security',
+      route: SECURITY_ROUTE,
+      active: view === 'security',
+      metric: null,
+      spot: undefined
+    },
     // Figma's Routines glyph is a clock (16292:15264).
     {
       id: 'cron',
@@ -1039,10 +1070,7 @@ export function SimplifiedGlobalNav({ onNavigate, footer }: SimplifiedGlobalNavP
         </Tip>
       </div>
       <div
-        className={cn(
-          'portal-rail-group',
-          pluginItems.length > 0 ? 'shrink-0' : 'min-h-0 flex-1 overflow-y-auto'
-        )}
+        className={cn('portal-rail-group', pluginItems.length > 0 ? 'shrink-0' : 'min-h-0 flex-1 overflow-y-auto')}
         data-slot="rail-core"
       >
         {primaryItems.map(renderRailItem)}
@@ -1075,7 +1103,10 @@ export function SimplifiedGlobalNav({ onNavigate, footer }: SimplifiedGlobalNavP
           aria-orientation="vertical"
           aria-valuemax={GLOBAL_NAV_MAX_WIDTH}
           aria-valuemin={GLOBAL_NAV_COLLAPSED_WIDTH}
-          aria-valuenow={Math.min(GLOBAL_NAV_MAX_WIDTH, Math.max(GLOBAL_NAV_COLLAPSED_WIDTH, Math.round(effectiveWidth)))}
+          aria-valuenow={Math.min(
+            GLOBAL_NAV_MAX_WIDTH,
+            Math.max(GLOBAL_NAV_COLLAPSED_WIDTH, Math.round(effectiveWidth))
+          )}
           aria-valuetext={ariaValueText}
           className="portal-nav-resize-handle"
           data-slot="global-nav-resize-handle"

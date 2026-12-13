@@ -353,7 +353,7 @@ import { isLaunchableLocalPath } from './local-filesystem-path'
 import { localProfileIsLive } from './local-profile-liveness'
 import { resolveIpcFileReadPath, resolveMediaStreamFile, resolvePreviewTargetPath } from './local-read-path'
 import { resolveDesktopClientVersion } from './local-runtime-version'
-import { localSkinProfileKey, registerLocalSkinIpc } from './local-skin'
+import { localSkinHome, localSkinProfileKey, localWallpapers, registerLocalSkinIpc } from './local-skin'
 import { ACTIVE_LOG_POLL_MS, planLogRotation, reclaimActiveLogIfOversized } from './log-rotation'
 import { guardMacApplicationsLaunch, type MacApplicationsGuardResult } from './mac-applications-guard'
 import { resolveMacAppBundle } from './mac-bundle-location'
@@ -16258,6 +16258,12 @@ ipcMain.on('hermes:logs:renderer-error', (_event, report) => {
 // Pre-paint payloads the preload reads synchronously: the local skin, and this
 // machine's shared UI preferences (#145213) — see local-skin.ts, ui-preferences.ts.
 registerLocalSkinIpc(ipcMain, HERMES_HOME, id => windowConnectionRoutes.get(id)?.profile, primaryProfileKey)
+ipcMain.handle('hermes:skin:wallpapers', (event, profile: string, name?: string) => {
+  const route = windowConnectionRoutes.get(event.sender.id)
+  const owner = localSkinProfileKey(route?.profile ?? primaryProfileKey())
+  if (profile !== owner || profileHasRemoteOverride(owner) || globalRemoteActive()) {return []}
+  return localWallpapers(localSkinHome(HERMES_HOME, owner), name)
+})
 registerMachineUiPreferences(HERMES_HOME, snapshot => {
   adoptShellPreference(snapshot.values)
   windowChrome.applyPreferences(snapshot.values)

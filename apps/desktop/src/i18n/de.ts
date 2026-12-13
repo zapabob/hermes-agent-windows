@@ -1130,6 +1130,11 @@ export const deOverrides = {
         window: 'Ganzes Fenster',
         sidebar: 'Nur Seitenleiste'
       },
+      wallpaper: 'Chat-Hintergrundbild',
+      followSkin: 'Themenbild verwenden',
+      containImage: 'Einpassen',
+      coverImage: 'Ausfüllen',
+      dimImage: 'Abdunkeln',
       backdropTitle: 'Chat-Hintergrund',
       backdropDesc: 'Das zarte Statuenbild hinter der Konversation.',
       userBubbleTitle: 'Nachrichten-Blase',

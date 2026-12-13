@@ -401,6 +401,11 @@ export const arSettings = {
         window: 'النافذة كاملة',
         sidebar: 'الشريط الجانبي فقط'
       },
+      wallpaper: 'خلفية المحادثة',
+      followSkin: 'صورة السمة',
+      containImage: 'ملاءمة',
+      coverImage: 'ملء',
+      dimImage: 'التعتيم',
       backdropTitle: 'خلفية النافذة',
       backdropDesc: 'اختيار مقدار مزج خلفية سطح المكتب مع سطح Hermes.',
       userBubbleTitle: 'فقاعة الرسالة',

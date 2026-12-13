@@ -83,6 +83,7 @@ export const zhHantChrome = {
       actions: '群組動作'
     },
     nav: {
+      security: '安全中心',
       'new-session': '新工作階段',
       capabilities: '技能與工具',
       messaging: '訊息平台',

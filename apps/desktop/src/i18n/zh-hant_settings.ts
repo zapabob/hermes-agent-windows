@@ -396,6 +396,11 @@ export const zhHantSettings = {
         window: '整個視窗',
         sidebar: '僅側邊欄'
       },
+      wallpaper: '聊天背景圖片',
+      followSkin: '使用主題圖片',
+      containImage: '完整顯示',
+      coverImage: '填滿視窗',
+      dimImage: '遮罩濃度',
       backdropTitle: '聊天背景',
       backdropDesc: '對話後方那張淡淡的雕像圖片。',
       userBubbleTitle: '訊息氣泡',

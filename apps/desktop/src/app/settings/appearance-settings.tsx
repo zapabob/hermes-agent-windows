@@ -106,6 +106,7 @@ import {
 import { SimplifiedAgentFeedback } from './simplified-agent-feedback'
 import { TerminalFontSetting } from './terminal-font-setting'
 import { useSettingDeepLink } from './use-setting-deep-link'
+import { WallpaperRow } from './wallpaper-row'
 
 // display.resume_last_session lives in the backend config record (shared with
 // config.yaml and the cold-start restore in use-desktop-integrations), not a
@@ -1469,6 +1470,7 @@ function AppearanceSettingsDetail({ search, subpage }: AppearanceSettingsDetailP
       {show('window-layout') && <AppearanceWindowLayoutSettings />}
       {show('chat-display') && <AppearanceChatPresentationSettings />}
 
+      {show('window-layout') && <WallpaperRow />}
       {show('window-layout') && <BackdropRow />}
       {show('chat-display') && <ThreadTimelineRow />}
 

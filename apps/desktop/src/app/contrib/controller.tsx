@@ -682,7 +682,9 @@ bindPaneVisibility(
 // ⌘G — the review sidebar appears/disappears (and comes to the front).
 bindPaneVisibility(
   'review',
-  computed([$reviewOpen, $hasWorkspace], (open, workspace) => open && workspace),
+  computed([$reviewOpen, $hasWorkspace, $reviewScopeCwd], (open, workspace, pinned) =>
+    open && (workspace || Boolean(pinned))
+  ),
   closeReview,
   () => openReview($reviewScopeCwd.get(), $reviewScopeTarget.get())
 )

@@ -50,6 +50,16 @@ function renderPage(subpage: string) {
 }
 
 describe('Appearance page search', () => {
+  it.each([true, false])('finds the chat wallpaper and opens its controls with portal=%s', async portal => {
+    $shellChoice.set(portal)
+    renderPage(portal ? 'general' : 'window-layout')
+    const field = screen.getByPlaceholderText('Search appearance…')
+
+    fireEvent.change(field, { target: { value: 'Chat wallpaper' } })
+    fireEvent.click(screen.getByText('Chat wallpaper'))
+    expect(await screen.findByRole('group', { name: 'Chat wallpaper' })).toBeTruthy()
+  })
+
   it('searches every subpage and labels a hit with the page it lives on', () => {
     renderPage('typography')
 

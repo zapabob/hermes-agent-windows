@@ -1136,6 +1136,11 @@ export const frOverrides = {
         window: 'Fenêtre entière',
         sidebar: 'Barre latérale uniquement'
       },
+      wallpaper: 'Image de fond',
+      followSkin: 'Image du thème',
+      containImage: 'Ajuster',
+      coverImage: 'Remplir',
+      dimImage: 'Assombrir',
       backdropTitle: 'Arrière-plan de la conversation',
       backdropDesc: "L'image de statue discrète derrière la conversation.",
       userBubbleTitle: 'Bulle des messages',

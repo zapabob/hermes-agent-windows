@@ -1133,6 +1133,11 @@ export const esOverrides = {
         window: 'Toda la ventana',
         sidebar: 'Solo la barra lateral'
       },
+      wallpaper: 'Fondo del chat',
+      followSkin: 'Usar imagen del tema',
+      containImage: 'Ajustar imagen',
+      coverImage: 'Rellenar',
+      dimImage: 'Oscurecer',
       backdropTitle: 'Fondo del chat',
       backdropDesc: 'La tenue imagen de la estatua detrás de la conversación.',
       userBubbleTitle: 'Burbuja de mensaje',

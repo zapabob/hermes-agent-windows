@@ -122,6 +122,10 @@ def recover_publication(project: Path) -> None:
                     raise ValueError("config changed after publication began; preserve it for manual recovery")
             # No selection was published. Roll back before any plugin is loaded.
             for config, previous, _after in configs:
+                # A failed atomic replace can leave the original bytes intact
+                # and still held open by a Windows reader. Already rolled back.
+                if _bytes(config) == previous:
+                    continue
                 if previous is None:
                     config.unlink(missing_ok=True)
                 else:

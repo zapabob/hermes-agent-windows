@@ -14,6 +14,8 @@ import { simpleGit } from 'simple-git'
 import { resolveRequestedPathForIpc } from './hardening'
 import { execGit, noConsoleGitEnv, simpleGitBinary, windowsGitHost } from './no-console-git'
 
+// Git for Windows expects the DOS device name, not Node's extended device path.
+const GIT_NULL_DEVICE = process.platform === 'win32' ? 'NUL' : '/dev/null'
 const COMMIT_CONTEXT_DIFF_MAX_CHARS = 120_000
 const COMMIT_CONTEXT_UNTRACKED_MAX = 80
 const REVIEW_FILE_CAP = 2_000
@@ -456,7 +458,7 @@ async function reviewDiff(repoPath, filePath, scope, baseRef, staged, gitBin) {
   // Untracked file: no worktree diff exists, so synthesize an all-add diff via
   // --no-index (exits non-zero by design when files differ, so go around
   // simple-git's reject-on-nonzero with a raw execFile).
-  return execGit(gitBin || 'git', plainGitArgs(['diff', '--no-index', '--', '/dev/null', filePath]), {
+  return execGit(gitBin || 'git', plainGitArgs(['diff', '--no-index', '--', GIT_NULL_DEVICE, filePath]), {
     cwd,
     timeoutMs: 30_000
   }).then(
@@ -497,7 +499,7 @@ async function fileDiffVsHead(repoPath, filePath, gitBin) {
     return ''
   }
 
-  return execGit(gitBin || 'git', plainGitArgs(['diff', '--no-index', '--', '/dev/null', filePath]), {
+  return execGit(gitBin || 'git', plainGitArgs(['diff', '--no-index', '--', GIT_NULL_DEVICE, filePath]), {
     cwd,
     timeoutMs: 30_000
   }).then(

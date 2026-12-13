@@ -264,8 +264,36 @@ async def http_lifespan(app: FastAPI):
         _unlink_pty_markers(app)
 
 
+def _resume_security_watch_on_startup() -> None:
+    """Resume only a watcher requested in this backend's own profile."""
+    from hermes_constants import get_hermes_home
+
+    home = get_hermes_home()
+    if (home / "security" / "watch-state.json").is_file():
+        from hermes_cli.security.cli import resume_watch_if_enabled
+
+        try:
+            resume_watch_if_enabled(home)
+        except (OSError, RuntimeError, ValueError):
+            logger.exception("Security Center watcher could not be resumed")
+
+
 @asynccontextmanager
 async def app_lifespan(app: FastAPI):
     lifespan = http_lifespan if getattr(app.state, "gateway_runner", None) is not None else standalone_lifespan
     async with lifespan(app):
-        yield
+        if os.name != "nt":
+            yield
+            return
+
+        from hermes_cli.security.maintenance import maintain_definitions
+
+        stop = threading.Event()
+        threading.Thread(target=contextvars.copy_context().run, args=(_resume_security_watch_on_startup,),
+                         name="security-watch-resume", daemon=True).start()
+        threading.Thread(target=contextvars.copy_context().run, args=(maintain_definitions, stop),
+                         name="security-definition-check", daemon=True).start()
+        try:
+            yield
+        finally:
+            stop.set()

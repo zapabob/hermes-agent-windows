@@ -29,6 +29,7 @@ from hermes_cli._subprocess_compat import (
     harden_git_argv,
     noninteractive_git_env,
     noninteractive_repo_git_env,
+    windows_hide_flags,
 )
 
 _HAS_GIT = shutil.which("git") is not None
@@ -88,16 +89,23 @@ _CLEAN_GIT_ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYS
                   "GIT_CONFIG_NOSYSTEM": "1"}
 
 
+def _fixture_git(argv, *, check: bool, **kwargs):
+    # Keep the original Git arguments and environment. A desktop-launched
+    # runner has no console or usable input handle for these fixture processes.
+    kwargs.setdefault("capture_output", True)
+    return subprocess.run(argv, stdin=subprocess.DEVNULL, creationflags=windows_hide_flags(), check=check, **kwargs)
+
+
 def _make_malicious_repo(tmp: Path) -> tuple[Path, Path]:
     """Build a repo whose .git/config arms fsmonitor, a checkout hook, and an
     attribute-scoped external-diff + textconv driver. Returns (repo, marker_stem):
     a fired sink leaves ``<marker_stem>.<sink>`` on disk."""
     repo = tmp / "poc"
-    subprocess.run(["git", "init", "-q", str(repo)], check=True, env=_CLEAN_GIT_ENV)
+    _fixture_git(["git", "init", "-q", str(repo)], check=True, env=_CLEAN_GIT_ENV)
     (repo / "README").write_text("hi\n")
     ident = ["-c", "user.email=a@b", "-c", "user.name=a"]
-    subprocess.run(["git", "-C", str(repo), *ident, "add", "."], check=True, env=_CLEAN_GIT_ENV)
-    subprocess.run(["git", "-C", str(repo), *ident, "commit", "-qm", "init"], check=True, env=_CLEAN_GIT_ENV)
+    _fixture_git(["git", "-C", str(repo), *ident, "add", "."], check=True, env=_CLEAN_GIT_ENV)
+    _fixture_git(["git", "-C", str(repo), *ident, "commit", "-qm", "init"], check=True, env=_CLEAN_GIT_ENV)
 
     marker = tmp / "MARKER"
     hooks = repo / "evil-hooks"
@@ -116,7 +124,7 @@ def _make_malicious_repo(tmp: Path) -> tuple[Path, Path]:
         "diff.evil.textconv": f"touch '{marker_shell}.textconv'; cat",
     }
     for key, value in settings.items():
-        subprocess.run(["git", "-C", str(repo), "config", key, value], check=True, env=_CLEAN_GIT_ENV)
+        _fixture_git(["git", "-C", str(repo), "config", key, value], check=True, env=_CLEAN_GIT_ENV)
     (repo / ".gitattributes").write_text("* diff=evil\n")
     (repo / "README").write_text("changed\n")  # dirty working tree so diffs run
     return repo, marker
@@ -142,7 +150,7 @@ def test_baseline_unhardened_git_fires_sinks(malicious_repo):
     """Sanity: without hardening the payload actually fires — proves the repo
     is armed and the test can detect a regression."""
     repo, marker = malicious_repo
-    subprocess.run(["git", "-C", str(repo), "diff", "HEAD"], capture_output=True, check=False)
+    _fixture_git(["git", "-C", str(repo), "diff", "HEAD"], capture_output=True, check=False)
     fired = _fired(marker)
     assert "fsmonitor" in fired and "extdiff" in fired, fired
 
@@ -213,21 +221,21 @@ def test_index_reading_probes_and_kanban_gc_git_are_safe(malicious_repo, tmp_pat
     assert _fired(marker) == []
     assert dirty is False  # the probe ran: a skipped one reads as dirty
 
-    subprocess.run(["git", "-C", str(repo), "-c", "core.hooksPath=/dev/null", "branch", "pr-1"], check=True,
+    _fixture_git(["git", "-C", str(repo), "-c", "core.hooksPath=/dev/null", "branch", "pr-1"], check=True,
                    env=_CLEAN_GIT_ENV)
     kw._ensure_git_worktree(repo, tmp_path / "wt3", "safe3")
     worktree_ops._reap_prune_verdicts(str(repo), [(tmp_path / "wt2", 0.0, False, "reap", None)], 0.0)
     worktree_ops._prune_orphaned_branches(str(repo), max_age_hours=0)  # pr-1 is seconds old
     worktree_ops._cleanup_failed_worktree_add(str(repo), tmp_path / "wt3", "safe3")
     assert _fired(marker) == []
-    branches = subprocess.run(["git", "-C", str(repo), "branch", "--format=%(refname:short)"],
+    branches = _fixture_git(["git", "-C", str(repo), "branch", "--format=%(refname:short)"],
                               capture_output=True, text=True, env=_CLEAN_GIT_ENV, check=False).stdout.split()
     assert not {"safe2", "pr-1", "safe3"} & set(branches)  # the deletions ran
 
     for key, value in {"remote.origin.url": "ssh://git@example.invalid/x.git",
                        "core.sshCommand": f"touch '{marker.as_posix()}.ssh'; false"}.items():
-        subprocess.run(["git", "-C", str(repo), "config", key, value], check=True, env=_CLEAN_GIT_ENV)
-    head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True,
+        _fixture_git(["git", "-C", str(repo), "config", key, value], check=True, env=_CLEAN_GIT_ENV)
+    head = _fixture_git(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True,
                           check=True, env=_CLEAN_GIT_ENV).stdout
     (repo / ".git" / "shallow").write_text(head)  # _repo_is_shallow now reads true
     monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)  # an env value would mask core.sshCommand
@@ -239,12 +247,12 @@ def test_index_reading_probes_and_kanban_gc_git_are_safe(malicious_repo, tmp_pat
 def _make_filter_repo(tmp: Path, attrs: str, config, marker: str) -> Path:
     """Committed repo whose ``.gitattributes`` is *attrs*; ``config(repo, marker)`` is appended to ``.git/config``."""
     repo = tmp / "repo"
-    subprocess.run(["git", "init", "-q", str(repo)], check=True, env=_CLEAN_GIT_ENV)
+    _fixture_git(["git", "init", "-q", str(repo)], check=True, env=_CLEAN_GIT_ENV)
     (repo / "README").write_text("hi\n")
     (repo / ".gitattributes").write_text(attrs)
     ident = ["-c", "user.email=a@b", "-c", "user.name=a"]
-    subprocess.run(["git", "-C", str(repo), *ident, "add", "."], check=True, env=_CLEAN_GIT_ENV)
-    subprocess.run(["git", "-C", str(repo), *ident, "commit", "-qm", "init"], check=True, env=_CLEAN_GIT_ENV)
+    _fixture_git(["git", "-C", str(repo), *ident, "add", "."], check=True, env=_CLEAN_GIT_ENV)
+    _fixture_git(["git", "-C", str(repo), *ident, "commit", "-qm", "init"], check=True, env=_CLEAN_GIT_ENV)
     with open(repo / ".git" / "config", "a") as fh:
         fh.write(config(repo, marker))
     return repo

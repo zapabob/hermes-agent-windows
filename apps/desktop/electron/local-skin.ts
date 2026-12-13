@@ -2,9 +2,10 @@
 // at renderer boot so a Desktop window can still paint its configured local
 // skin when its primary connection is a remote gateway that is offline.
 import fs from 'node:fs'
+import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 
-import type { HermesSkin, SkinColors } from '@hermes/shared/skin'
+import type { HermesSkin, HermesWallpaper, SkinColors } from '@hermes/shared/skin'
 import { load as loadYaml } from 'js-yaml'
 
 import { PROFILE_ID_ARG_RE } from '../../shared/src/profile-id'
@@ -226,4 +227,65 @@ export function registerLocalSkinIpc(
   ipcMain.on('hermes:skin:local', event => {
     event.returnValue = readLocalSkinPayload(hermesHome, windowProfile(event.sender.id), primaryProfile())
   })
+}
+
+// Never take a local file path from a renderer or a remote gateway. A skin can
+// only refer to a raster image immediately beside its own YAML.
+export async function localWallpapers(home: string, selected?: string) {
+  const directory = path.join(home, 'skins')
+  const root = await realpath(directory).catch(() => null)
+  if (!root || root !== path.join(await realpath(home), 'skins')) {
+    return []
+  }
+  const names =
+    selected !== undefined
+      ? [selected]
+      : (await readdir(root)).filter(file => file.endsWith('.yaml')).map(file => file.slice(0, -5))
+  const results: HermesWallpaper[] = []
+  for (const name of names) {
+    if (typeof name !== 'string' || !SKIN_FILE_NAME_RE.test(name)) {
+      continue
+    }
+    try {
+      const file = await realpath(path.join(root, name + '.yaml'))
+      if (path.dirname(file) !== root || (await stat(file)).size > MAX_SKIN_BYTES) {
+        continue
+      }
+      const skin = parseRecord(await readFile(file, 'utf8'))
+      if (typeof skin?.background_image !== 'string') {
+        continue
+      }
+      const image = path.resolve(root, skin.background_image)
+      if (path.dirname(image) !== root) {
+        continue
+      }
+      const source = await realpath(image)
+      if (path.dirname(source) !== root) {
+        continue
+      }
+      const mime = ({ '.png': 'png', '.jpg': 'jpeg', '.jpeg': 'jpeg', '.webp': 'webp' } as Record<string, string>)[
+        path.extname(source).toLowerCase()
+      ]
+      const info = await stat(source)
+      if (!mime || !info.isFile() || info.size > 8 * 1024 * 1024) {
+        continue
+      }
+      const overlay = text(skin.background_overlay)
+      const position = text(skin.background_image_position)
+      results.push({
+        name,
+        fit: skin.background_image_fit === 'contain' ? 'contain' : 'cover',
+        position:
+          position && /^(?:top|bottom|left|right|center)( (?:top|bottom|left|right|center))?$/.test(position)
+            ? position
+            : 'center',
+        overlay: overlay && /^#[a-f0-9]{6}([a-f0-9]{2})?$/i.test(overlay) ? overlay : '#00000099',
+        src: selected ? 'data:image/' + mime + ';base64,' + (await readFile(source)).toString('base64') : ''
+      })
+    } catch {
+      // A broken skin must not hide the other choices.
+      continue
+    }
+  }
+  return results
 }

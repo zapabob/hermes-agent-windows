@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from hermes_cli import web_git
+from hermes_cli._subprocess_compat import windows_hide_flags
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git required")
 
@@ -22,7 +23,10 @@ pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git require
 def _git(repo: Path, *args: str) -> None:
     env = {"HOME": str(repo.parent), "PATH": os.environ["PATH"], "GIT_CONFIG_NOSYSTEM": "1",
            "GIT_CONFIG_GLOBAL": os.devnull}
-    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, env=env)
+    subprocess.run(
+        ["git", *args], cwd=repo, check=True, capture_output=True, env=env,
+        stdin=subprocess.DEVNULL, creationflags=windows_hide_flags(),
+    )
 
 
 def test_review_diffs_ignore_repo_color_and_blank_line_settings(tmp_path: Path) -> None:

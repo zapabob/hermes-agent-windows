@@ -882,6 +882,11 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
         window: string
         sidebar: string
       }
+      wallpaper: string
+      followSkin: string
+      containImage: string
+      coverImage: string
+      dimImage: string
       backdropTitle: string
       backdropDesc: string
       userBubbleTitle: string
@@ -2891,6 +2896,73 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
     openInBrowserFailed: string
     missingTitle: string
     missingBody: string
+  }
+
+  security: {
+    title: string
+    subtitle: string
+    refresh: string
+    enabled: string
+    needsAttention: string
+    protectionStatus: string
+    watcher: string
+    automaticQuarantine: string
+    vaultProtection: string
+    engineAvailability: string
+    activeFeeds: string
+    postureTitle: string
+    postureDescription: string
+    runPostureAudit: string
+    postureNotRun: string
+    postureRisk: string
+    postureLastRun: string
+    control: string
+    status: string
+    postureOverall: Record<'attention' | 'critical' | 'high_risk' | 'pass', string>
+    postureStates: Record<'fail' | 'pass' | 'review' | 'unavailable' | 'warn', string>
+    postureChecks: Record<string, string>
+    securitySummary: string
+    filesScanned: string
+    detections: string
+    quarantineCount: string
+    lastScan: string
+    lastSignatureUpdate: string
+    notYet: string
+    scanActions: string
+    scanResults: string
+    fileVerdict: string
+    engineHealth: string
+    executionDecision: string
+    quickScan: string
+    customScan: string
+    pathPlaceholder: string
+    automaticUpdates: string
+    updateHours: string
+    updateDue: string
+    retryPending: string
+    updateDefinitions: string
+    recentEvents: string
+    encryptedQuarantine: string
+    noEvents: string
+    noQuarantine: string
+    unavailable: string
+    time: string
+    subject: string
+    verdict: string
+    evidence: string
+    action: string
+    originalPath: string
+    size: string
+    restore: string
+    delete: string
+    confirmQuick: string
+    confirmCustom: string
+    confirmUpdate: string
+    confirmRestore: string
+    confirmDelete: string
+    failedLoad: string
+    actionFailed: string
+    scanComplete: (count: number) => string
   }
 
   sidebar: {

@@ -112,3 +112,11 @@ export interface HermesSkin {
    *  not inside app.asar.  Clipped to 32 KiB by the Python normaliser. */
   customCSS?: string
 }
+
+export interface HermesWallpaper {
+  name: string
+  src: string
+  fit: 'contain' | 'cover'
+  position: string
+  overlay: string
+}

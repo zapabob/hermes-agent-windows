@@ -11,11 +11,14 @@ import subprocess
 import pytest
 
 from hermes_cli import web_git
+from hermes_cli._subprocess_compat import windows_hide_flags
 
 
 def git(repo, *args):
     return subprocess.run(
         ["git", "-C", str(repo), *args],
+        stdin=subprocess.DEVNULL,
+        creationflags=windows_hide_flags(),
         capture_output=True,
         text=True,
         check=True,

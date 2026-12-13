@@ -1,4 +1,5 @@
 import { useStore } from '@nanostores/react'
+import { useEffect } from 'react'
 
 import { FileDiffPanel } from '@/components/chat/diff-lines'
 import { DiffSkeleton, TreeSkeleton } from '@/components/chat/skeletons'
@@ -23,6 +24,7 @@ import {
   $reviewLoading,
   $reviewRevertTarget,
   $reviewScope,
+  $reviewScopeCwd,
   $reviewSelectedPath,
   $reviewTreeMode,
   $reviewView,
@@ -73,7 +75,15 @@ export function ReviewPane() {
   const revertTarget = useStore($reviewRevertTarget)
   const treeMode = useStore($reviewTreeMode)
   const scope = useStore($reviewScope)
+  const pinned = useStore($reviewScopeCwd)
   const view = useStore($reviewView)
+  // The first scope is set before the pane opens. Its change listener only
+  // refreshes an already open pane, so load references on entry as well.
+  useEffect(() => {
+    if (view === 'scm') {
+      void refreshScmRefs()
+    }
+  }, [view])
   const historyLoading = useStore($reviewHistoryLoading)
   const branchesLoading = useStore($scmBranchesLoading)
   const tagsLoading = useStore($scmTagsLoading)
@@ -195,6 +205,11 @@ export function ReviewPane() {
         </RightSidebarSectionHeader>
       )}
 
+      {pinned && (
+        <div className="truncate px-2.5 py-1 font-mono text-[0.68rem] text-(--ui-text-secondary)" title={pinned}>
+          {displayPath(pinned)}
+        </div>
+      )}
       {showChrome && view === 'changes' && <ReviewScopeRow />}
 
       {view === 'history' ? (
@@ -218,10 +233,7 @@ export function ReviewPane() {
 
       {/* Selected file's diff — reuses the shiki-highlighted FileDiffPanel. */}
       {view === 'changes' && selectedFile && (
-        <div
-          className={cn('flex flex-col border-t border-(--ui-stroke-secondary)', diffSize)}
-          data-slot="review-diff"
-        >
+        <div className={cn('flex flex-col border-t border-(--ui-stroke-secondary)', diffSize)} data-slot="review-diff">
           <div className="flex items-center gap-1 px-2.5 py-1.5" data-suppress-pane-reveal-side="">
             <span
               className="min-w-0 flex-1 truncate font-mono text-[0.66rem] text-(--ui-text-secondary)"

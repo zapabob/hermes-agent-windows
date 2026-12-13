@@ -6,6 +6,7 @@ import { lazyView } from '@/lib/lazy-view'
 import { $portalShell } from '@/store/shell-variant'
 
 export const AgentsView = lazyView(async () => (await import('./agents')).AgentsView)
+export const SecurityView = lazyView(async () => (await import('./security')).SecurityView)
 export const ArtifactsView = lazyView(async () => (await import('./artifacts')).ArtifactsView)
 export const CapabilitiesView = lazyView(async () => (await import('./capabilities')).CapabilitiesView)
 export const ConnectionsView = lazyView(async () => (await import('./capabilities')).ConnectionsView)
