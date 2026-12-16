@@ -1,0 +1,136 @@
+name: Fork release (Windows, full)
+
+# Builds the complete Windows product -- the CLI/gateway payload AND the
+# desktop bundle (which embeds that payload) -- and publishes it as a GitHub
+# Release on THIS repository (the fork: zapabob/hermes-agent-windows).
+#
+# "Overwrite install": the release is an in-place update, not a parallel
+# install. An existing user updates by
+#   - re-running the bootstrap installer (scripts/install.ps1) over the
+#     existing checkout, or `hermes update`, or
+#   - the desktop's own updater (the MSIX / Update.appinstaller feed).
+# The installer's rerun path keeps ~/.hermes config, secrets and data; only
+# the program files are replaced.
+#
+# The real drivers are the same ones local and upstream CI run:
+#   scripts/bundles/native_build.py   the CLI/gateway payload
+#   scripts/bundles/desktop.py        the desktop bundle (win: --win msix)
+# This workflow adds no build logic of its own: it wires the two drivers in
+# order, then attaches their outputs to a release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag the updater parses (e.g. v1.0.0). The tag names the release and the build version.'
+        required: true
+        type: string
+      draft:
+        description: 'Create the release as a draft (leaves it unpublished).'
+        type: boolean
+        default: true
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+# One release at a time: a second dispatch for the same tag must not race the
+# upload of the first.
+concurrency:
+  group: fork-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish the full Windows release
+    runs-on: windows-2025
+    timeout-minutes: 360
+    steps:
+      - name: Check out the triggering commit
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # Installs the pm-locked Python/uv/Node/pnpm toolchain; this repository
+      # never installs tools any other way.
+      - name: Set up the locked PM toolchain
+        uses: ./.github/actions/setup-pm
+        with:
+          toolchain: all
+          packages: ffmpeg
+
+      - name: Resolve the release tag
+        shell: pwsh
+        run: |
+          $tag = '${{ inputs.tag }}'
+          if (-not $tag) { $tag = '${{ github.ref_name }}' }
+          if (-not $tag) { throw 'No release tag: pass the tag input or push a v* tag.' }
+          "TAG=$tag" >> $env:GITHUB_ENV
+
+      # The CLI/gateway payload: prepare (resolves and caches inputs), then
+      # build. Same two-step split upstream CI uses so the second step sees
+      # exactly the prepared toolchain.
+      - name: Prepare the CLI/gateway payload
+        shell: pwsh
+        run: |
+          python -S -B scripts/bundles/native_build.py --prepare-only `
+            --source "$env:GITHUB_WORKSPACE" `
+            --work "$env:RUNNER_TEMP\payload-work" `
+            --cache "$env:RUNNER_TEMP\payload-cache" `
+            --out "$env:GITHUB_WORKSPACE\build\agent-payload" --ref HEAD
+
+      - name: Build the CLI/gateway payload
+        shell: pwsh
+        run: |
+          python -S -B scripts/bundles/native_build.py `
+            --prepared "$env:GITHUB_WORKSPACE\build\agent-payload.prepared.json"
+
+      # The desktop bundle embeds the payload above. Prepare exports the
+      # verified toolchain (HERMES_PYTHON/HERMES_NODE/HERMES_HOME) for the
+      # build step; the build itself is the one driver, unchanged.
+      - name: Prepare the desktop bundle
+        shell: pwsh
+        run: |
+          python scripts/bundles/desktop.py --tag "$env:TAG" --variant bundled --prepare-only `
+            --work "$env:RUNNER_TEMP\desktop-job" `
+            --cache "$env:GITHUB_WORKSPACE\.cache\desktop-inputs"
+          python -m scripts.ci.desktop_commands "$env:RUNNER_TEMP\desktop-job\prepared.json"
+
+      - name: Build the desktop bundle
+        shell: pwsh
+        run: |
+          python scripts/bundles/desktop.py --prepared "$env:RUNNER_TEMP\desktop-job\prepared.json" --variant bundled
+
+      # The drivers own the output names; collect them by type rather than
+      # pinning a versioned filename here.
+      - name: Stage the release artifacts
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE 'build\fork-release'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $patterns = @('*.msix', '*.msixbundle', '*.appinstaller', '*.exe')
+          $files = Get-ChildItem -Path "$env:GITHUB_WORKSPACE\apps\desktop\dist" -Recurse -File -Include $patterns -ErrorAction SilentlyContinue
+          if (-not $files) { throw 'No desktop release artifacts found under apps/desktop/dist.' }
+          foreach ($f in $files) { Copy-Item $f.FullName -Destination $out -Force }
+          Get-ChildItem $out | ForEach-Object { "staged: $($_.Name) ($([math]::Round($_.Length/1MB)) MB)" }
+
+      - name: Publish the GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $draft = '${{ inputs.draft }}'
+          # A tag push has no draft input; publish it directly.
+          if (-not $draft) { $draft = if ('${{ github.event_name }}' -eq 'push') { 'false' } else { 'true' } }
+          $notes = @"
+          Full Windows release of the fork (CLI/gateway + desktop).
+
+          Overwrite install (in place, keeps your config and data):
+            - CLI/gateway: re-run the bootstrap installer over the existing checkout, or ``hermes update``
+            - Desktop: the app's own updater (MSIX / Update.appinstaller)
+          "@
+          $args = @('release', 'create', $env:TAG, '--repo', $env:GITHUB_REPOSITORY, '--title', "Hermes $env:TAG", '--notes', $notes)
+          if ($draft -eq 'true') { $args += '--draft' }
+          $args += (Get-ChildItem 'build\fork-release' -File | ForEach-Object { $_.FullName })
+          gh @args

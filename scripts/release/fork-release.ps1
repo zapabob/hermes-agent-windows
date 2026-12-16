@@ -1,0 +1,104 @@
+# Builds the full Windows release locally (CLI/gateway payload + desktop bundle)
+# and publishes it as a GitHub Release, or leaves it staged.
+#
+# Overwrite install: the release is an in-place update. An existing user updates
+# by re-running scripts/install.ps1 over the checkout (or `hermes update`), or
+# through the desktop's own MSIX / Update.appinstaller updater. ~/.hermes config,
+# secrets and data are kept; only the program files are replaced.
+#
+# The drivers are the same ones CI runs -- this script only sequences them:
+#   scripts/bundles/native_build.py   the CLI/gateway payload
+#   scripts/bundles/desktop.py        the desktop bundle (win: --win msix)
+#
+# Usage (from a PowerShell that ran `. .\activate.ps1`):
+#   pwsh -File scripts/release/fork-release.ps1 -Tag v1.0.0 -Draft
+#   pwsh -File scripts/release/fork-release.ps1 -Tag v1.0.0 -NoUpload
+#   pwsh -File scripts/release/fork-release.ps1 -Tag v1.0.0 -SkipPayload -SkipDesktop   # stage only
+param(
+    [Parameter(Mandatory)]
+    [string] $Tag,
+    [switch] $Draft,
+    [switch] $NoUpload,
+    [switch] $SkipPayload,
+    [switch] $SkipDesktop
+)
+
+$ErrorActionPreference = 'Stop'
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$work = Join-Path $env:TEMP 'hermes-fork-release-work'
+$cache = Join-Path $repo '.cache\fork-release'
+$staging = Join-Path $repo 'build\fork-release'
+
+if (-not $Tag) {
+    throw 'Pass -Tag (the release tag the updater parses, e.g. v1.0.0).'
+}
+
+if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+    throw 'python not found -- run `. .\activate.ps1` first (the pm-locked toolchain).'
+}
+
+Push-Location $repo
+
+try {
+    if (-not $SkipPayload) {
+        Write-Host '== Preparing the CLI/gateway payload' -ForegroundColor Cyan
+        python -S -B scripts/bundles/native_build.py --prepare-only `
+            --source $repo --work (Join-Path $work 'payload') --cache (Join-Path $work 'payload-cache') `
+            --out (Join-Path $repo 'build\agent-payload') --ref HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'payload prepare failed' }
+
+        Write-Host '== Building the CLI/gateway payload' -ForegroundColor Cyan
+        python -S -B scripts/bundles/native_build.py --prepared (Join-Path $repo 'build\agent-payload.prepared.json')
+        if ($LASTEXITCODE -ne 0) { throw 'payload build failed' }
+    }
+
+    if (-not $SkipDesktop) {
+        Write-Host '== Preparing the desktop bundle' -ForegroundColor Cyan
+        python scripts/bundles/desktop.py --tag $Tag --variant bundled --prepare-only `
+            --work (Join-Path $work 'desktop') --cache $cache
+        if ($LASTEXITCODE -ne 0) { throw 'desktop prepare failed' }
+
+        # Exports HERMES_PYTHON / HERMES_NODE / HERMES_HOME for this process.
+        python -m scripts.ci.desktop_commands (Join-Path $work 'desktop\prepared.json')
+        if ($LASTEXITCODE -ne 0) { throw 'desktop_commands failed' }
+
+        Write-Host '== Building the desktop bundle' -ForegroundColor Cyan
+        python scripts/bundles/desktop.py --prepared (Join-Path $work 'desktop\prepared.json') --variant bundled
+        if ($LASTEXITCODE -ne 0) { throw 'desktop build failed' }
+    }
+
+    Write-Host '== Staging the release artifacts' -ForegroundColor Cyan
+    New-Item -ItemType Directory -Force $staging | Out-Null
+    $patterns = @('*.msix', '*.msixbundle', '*.appinstaller', '*.exe')
+    $files = Get-ChildItem -Path (Join-Path $repo 'apps\desktop\dist') -Recurse -File -Include $patterns -ErrorAction SilentlyContinue
+
+    if (-not $files) {
+        throw 'No desktop release artifacts found under apps/desktop/dist.'
+    }
+
+    foreach ($f in $files) {
+        Copy-Item $f.FullName -Destination $staging -Force
+        Write-Host ("staged: {0} ({1} MB)" -f $f.Name, [math]::Round($f.Length / 1MB))
+    }
+
+    if ($NoUpload) {
+        Write-Host "Artifacts staged in $staging (no upload: -NoUpload)." -ForegroundColor Yellow
+        return
+    }
+
+    Write-Host "== Publishing $Tag to $(gh repo view --json nameWithOwner -q .nameWithOwner)" -ForegroundColor Cyan
+    $notes = @"
+Full Windows release of the fork (CLI/gateway + desktop).
+
+Overwrite install (in place, keeps your config and data):
+  - CLI/gateway: re-run the bootstrap installer over the existing checkout, or ``hermes update``
+  - Desktop: the app's own updater (MSIX / Update.appinstaller)
+"@
+    $ghArgs = @('release', 'create', $Tag, '--title', "Hermes $Tag", '--notes', $notes)
+    if ($Draft) { $ghArgs += '--draft' }
+    $ghArgs += ($files | ForEach-Object { $_.FullName })
+    gh @ghArgs
+    if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
+} finally {
+    Pop-Location
+}
