@@ -91,6 +91,30 @@ for environment management and [CONTRIBUTING.md](CONTRIBUTING.md) for Desktop
 development and separate test environments. PM owns dependency installation
 and updates; use its documented commands for this checkout.
 
+### Updating: overwrite install
+
+An update is an **overwrite install**: it replaces the program files in place
+and keeps your data. Everything under `HERMES_HOME` - configuration, secrets,
+sessions, profiles, plugins - is preserved; only the checkout and its tools are
+replaced.
+
+```powershell
+# In an activated session of the same checkout:
+hermes update
+
+# Or re-run the bootstrap installer over the existing install:
+.\setup-hermes.ps1
+```
+
+The Desktop application updates itself through its own updater (MSIX /
+App Installer) from the same product-owned release channel; it is an overwrite
+install too. Releases are published at
+[zapabob/hermes-agent-windows/releases](https://github.com/zapabob/hermes-agent-windows/releases).
+
+> **Before a major-version update** (for example, from the frozen edition) take
+> a backup: the profile database is upgraded in place and does not roll back by
+> itself. See [Moving from the frozen edition](#moving-from-the-frozen-edition).
+
 ### Everyday commands
 
 | Task | Command |
