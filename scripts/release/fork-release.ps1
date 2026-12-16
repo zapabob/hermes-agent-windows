@@ -44,6 +44,20 @@ if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
     throw 'python not found -- run `. .\activate.ps1` first (the pm-locked toolchain).'
 }
 
+# A stable desktop build must name its claim: an annotated rc.<N>-vX.Y.Z tag
+# on the release commit (scripts/releases/versioning.py parse_attempt_ref),
+# plus that tag OBJECT's sha so the build reads its immutable tagger
+# timestamp (scripts/bundles/desktop_prepare.py).
+$claim = "rc.1-$Tag"
+
+if (-not (git rev-parse -q --verify "refs/tags/$claim")) {
+    git tag -a $claim -m "Release claim $claim" "$Tag^{commit}"
+    if ($LASTEXITCODE -ne 0) { throw "could not create claim tag $claim" }
+}
+
+$env:RELEASE_CLAIM_TAG = $claim
+$env:RELEASE_CLAIM_OBJECT = (git rev-parse "refs/tags/$claim")
+
 Push-Location $repo
 
 try {

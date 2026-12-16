@@ -74,12 +74,32 @@ jobs:
           }
           "TAG=$tag" >> $env:GITHUB_ENV
 
+      # A stable desktop build must name its claim: an annotated
+      # rc.<N>-vX.Y.Z tag on the release commit (scripts/releases/versioning.py
+      # parse_attempt_ref), plus that tag OBJECT's sha so the build reads its
+      # immutable tagger timestamp (scripts/bundles/desktop_prepare.py).
+      - name: Admit the release claim
+        shell: pwsh
+        run: |
+          # The attempt is the run number: a re-run is a new attempt, never a
+          # reuse of an earlier claim.
+          $claim = 'rc.${{ github.run_number }}-' + $env:TAG
+          if (-not (git rev-parse -q --verify "refs/tags/$claim")) {
+            git tag -a $claim -m "Release claim $claim" "$env:TAG^{commit}"
+            if ($LASTEXITCODE -ne 0) { throw "could not create claim tag $claim" }
+            git push origin "refs/tags/$claim"
+            if ($LASTEXITCODE -ne 0) { throw "could not push claim tag $claim" }
+          }
+          "RELEASE_CLAIM_TAG=$claim" >> $env:GITHUB_ENV
+          "RELEASE_CLAIM_OBJECT=$(git rev-parse "refs/tags/$claim")" >> $env:GITHUB_ENV
+
       # The CLI/gateway payload: prepare (resolves and caches inputs), then
       # build. Same two-step split upstream CI uses so the second step sees
       # exactly the prepared toolchain.
       - name: Prepare the CLI/gateway payload
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           python -S -B scripts/bundles/native_build.py --prepare-only `
             --source "$env:GITHUB_WORKSPACE" `
             --work "$env:RUNNER_TEMP\payload-work" `
@@ -89,6 +109,7 @@ jobs:
       - name: Build the CLI/gateway payload
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           python -S -B scripts/bundles/native_build.py `
             --prepared "$env:GITHUB_WORKSPACE\build\agent-payload.prepared.json"
 
@@ -98,6 +119,10 @@ jobs:
       - name: Prepare the desktop bundle
         shell: pwsh
         run: |
+          # A native command failure must stop the step: the follow-up command
+          # reads prepared.json, and a swallowed failure only moved the error
+          # three steps away from its cause.
+          $PSNativeCommandUseErrorActionPreference = $true
           python scripts/bundles/desktop.py --tag "$env:TAG" --variant bundled --prepare-only `
             --work "$env:RUNNER_TEMP\desktop-job" `
             --cache "$env:GITHUB_WORKSPACE\.cache\desktop-inputs"
@@ -106,6 +131,7 @@ jobs:
       - name: Build the desktop bundle
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           python scripts/bundles/desktop.py --prepared "$env:RUNNER_TEMP\desktop-job\prepared.json" --variant bundled
 
       # The drivers own the output names; collect them by type rather than
