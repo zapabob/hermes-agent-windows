@@ -154,6 +154,78 @@ jobs:
           foreach ($f in $files) { Copy-Item $f.FullName -Destination $out -Force }
           Get-ChildItem $out | ForEach-Object { "staged: $($_.Name) ($([math]::Round($_.Length/1MB)) MB)" }
 
+          # GitHub caps ONE release asset at 2 GiB and the bundled MSIX is
+          # larger, so split oversized files into ordered parts. Joining the
+          # parts restores the exact bytes -- the MSIX signature stays valid.
+          $limit = 2147483648
+          $partBudget = 1900MB   # below the cap, leaving room for HTTP overhead
+          $bufferSize = 64MB
+          foreach ($f in (Get-ChildItem $out -File | Where-Object { $_.Length -ge $limit })) {
+            $source = [IO.File]::OpenRead($f.FullName)
+            $buffer = New-Object byte[] $bufferSize
+            try {
+              $part = 1
+              do {
+                $name = '{0}.part{1:00}' -f $f.Name, $part
+                $target = [IO.File]::Create((Join-Path $out $name))
+                try {
+                  $written = 0L
+                  while ($written -lt $partBudget -and $source.Position -lt $source.Length) {
+                    $want = [Math]::Min($buffer.Length, $partBudget - $written)
+                    $read = $source.Read($buffer, 0, [int]$want)
+                    if ($read -le 0) { break }
+                    $target.Write($buffer, 0, $read)
+                    $written += $read
+                  }
+                } finally { $target.Dispose() }
+                $part += 1
+              } while ($source.Position -lt $source.Length)
+            } finally {
+              $source.Dispose()
+            }
+            Remove-Item $f.FullName -Force
+            "split: $($f.Name) into $($part - 1) parts"
+          }
+
+          # Reassembly helper + integrity manifest, published beside the parts.
+          $joined = Get-ChildItem $out -File | Where-Object { $_.Name -match '\.part\d+$' } |
+            ForEach-Object { $_.Name -replace '\.part\d+$', '' } | Sort-Object -Unique
+          $hasParts = @($joined).Count -gt 0
+          if ($hasParts) {
+            @'
+          # Rebuild the installer from its parts, then check the manifest.
+          #   .\join-parts.ps1
+          param([string] $Directory = $PSScriptRoot)
+          foreach ($base in (Get-ChildItem $Directory -File | Where-Object Name -match '\.part\d+$' |
+              ForEach-Object { $_.Name -replace '\.part\d+$', '' } | Sort-Object -Unique)) {
+              $parts = Get-ChildItem $Directory -File -Filter "$base.part*" | Sort-Object Name
+              $target = Join-Path $Directory $base
+              $out = [IO.File]::Create($target)
+              try {
+                  foreach ($part in $parts) {
+                      $bytes = [IO.File]::ReadAllBytes($part.FullName)
+                      $out.Write($bytes, 0, $bytes.Length)
+                  }
+              } finally { $out.Dispose() }
+              "$target <- $($parts.Count) parts"
+          }
+          $manifest = Join-Path $Directory 'SHA256SUMS.txt'
+          if (Test-Path $manifest) {
+              Get-Content $manifest | ForEach-Object {
+                  if ($_ -match '^([0-9a-f]{64})\s+\*?(.+)$') {
+                      $actual = (Get-FileHash -Algorithm SHA256 (Join-Path $Directory $Matches[2])).Hash.ToLower()
+                      if ($actual -ne $Matches[1]) { throw "checksum mismatch: $($Matches[2])" }
+                      "ok: $($Matches[2])"
+                  }
+              }
+          }
+          '@ | Set-Content -Path (Join-Path $out 'join-parts.ps1') -Encoding utf8
+          Get-ChildItem $out -File | Where-Object Name -notin @('SHA256SUMS.txt', 'join-parts.ps1') |
+            ForEach-Object { "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.Name)" } |
+            Set-Content -Path (Join-Path $out 'SHA256SUMS.txt') -Encoding utf8
+          Get-ChildItem $out | ForEach-Object { "publish: $($_.Name) ($([math]::Round($_.Length/1MB)) MB)" }
+          }
+
       - name: Publish the GitHub release
         shell: pwsh
         env:
@@ -168,6 +240,10 @@ jobs:
           Overwrite install (in place, keeps your config and data):
             - CLI/gateway: re-run the bootstrap installer over the existing checkout, or ``hermes update``
             - Desktop: the app's own updater (MSIX / Update.appinstaller)
+
+          Installers over GitHub's 2 GiB asset cap ship as .partNN files:
+          download every part into one folder, run join-parts.ps1 (it checks
+          SHA256SUMS.txt), then install the rebuilt MSIX.
           "@
           $assets = Get-ChildItem 'build\fork-release' -File | ForEach-Object { $_.FullName }
           gh release view $env:TAG --repo $env:GITHUB_REPOSITORY *> $null
