@@ -144,9 +144,13 @@ jobs:
         run: |
           $out = Join-Path $env:GITHUB_WORKSPACE 'build\fork-release'
           New-Item -ItemType Directory -Force $out | Out-Null
-          $patterns = @('*.msix', '*.msixbundle', '*.appinstaller', '*.exe')
-          $files = Get-ChildItem -Path "$env:GITHUB_WORKSPACE\apps\desktop\dist" -Recurse -File -Include $patterns -ErrorAction SilentlyContinue
-          if (-not $files) { throw 'No desktop release artifacts found under apps/desktop/dist.' }
+          # electron-builder writes installers to release/ TOP LEVEL; dist/
+          # holds unpacked helper binaries (node-pty's OpenConsole.exe, ...),
+          # which are not installable artifacts. Only the release root counts.
+          $extensions = @('.msix', '.msixbundle', '.appinstaller', '.exe')
+          $files = Get-ChildItem -Path "$env:GITHUB_WORKSPACE\apps\desktop\release" -File -ErrorAction SilentlyContinue |
+            Where-Object { $extensions -contains $_.Extension.ToLowerInvariant() }
+          if (-not $files) { throw 'No installer artifacts found at the top level of apps/desktop/release.' }
           foreach ($f in $files) { Copy-Item $f.FullName -Destination $out -Force }
           Get-ChildItem $out | ForEach-Object { "staged: $($_.Name) ($([math]::Round($_.Length/1MB)) MB)" }
 
@@ -165,7 +169,15 @@ jobs:
             - CLI/gateway: re-run the bootstrap installer over the existing checkout, or ``hermes update``
             - Desktop: the app's own updater (MSIX / Update.appinstaller)
           "@
-          $args = @('release', 'create', $env:TAG, '--repo', $env:GITHUB_REPOSITORY, '--title', "Hermes $env:TAG", '--notes', $notes)
-          if ($draft -eq 'true') { $args += '--draft' }
-          $args += (Get-ChildItem 'build\fork-release' -File | ForEach-Object { $_.FullName })
-          gh @args
+          $assets = Get-ChildItem 'build\fork-release' -File | ForEach-Object { $_.FullName }
+          gh release view $env:TAG --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+            # A re-run of the same tag: replace the assets instead of failing
+            # on an existing release.
+            gh release upload $env:TAG --repo $env:GITHUB_REPOSITORY --clobber $assets
+          } else {
+            $args = @('release', 'create', $env:TAG, '--repo', $env:GITHUB_REPOSITORY, '--title', "Hermes $env:TAG", '--notes', $notes)
+            if ($draft -eq 'true') { $args += '--draft' }
+            $args += $assets
+            gh @args
+          }

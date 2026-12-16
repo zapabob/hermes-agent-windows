@@ -90,11 +90,14 @@ try {
 
     Write-Host '== Staging the release artifacts' -ForegroundColor Cyan
     New-Item -ItemType Directory -Force $staging | Out-Null
-    $patterns = @('*.msix', '*.msixbundle', '*.appinstaller', '*.exe')
-    $files = Get-ChildItem -Path (Join-Path $repo 'apps\desktop\dist') -Recurse -File -Include $patterns -ErrorAction SilentlyContinue
+    # electron-builder writes installers to release/ TOP LEVEL; dist/ holds
+    # unpacked helper binaries, which are not installable artifacts.
+    $extensions = @('.msix', '.msixbundle', '.appinstaller', '.exe')
+    $files = Get-ChildItem -Path (Join-Path $repo 'apps\desktop\release') -File -ErrorAction SilentlyContinue |
+        Where-Object { $extensions -contains $_.Extension.ToLowerInvariant() }
 
     if (-not $files) {
-        throw 'No desktop release artifacts found under apps/desktop/dist.'
+        throw 'No installer artifacts found at the top level of apps/desktop/release.'
     }
 
     foreach ($f in $files) {
