@@ -107,6 +107,11 @@ export const MCP_BRAND_ICONS: Record<string, McpBrand> = {
  *  Engine`). Compare on letters and digits alone so none of them miss. */
 const squash = (value: string): string => value.toLowerCase().replace(/[^a-z0-9]/g, '')
 
+/** Inline-glyph color for a brand: monochrome marks inherit the surrounding
+ *  text color; branded marks use the brand color. */
+export const brandGlyphStyle = (brand: McpBrand): { color: string } | undefined =>
+  brand.monochrome ? undefined : { color: brand.color }
+
 export const brandFor = (name: string): McpBrand | null => {
   const target = squash(name)
 

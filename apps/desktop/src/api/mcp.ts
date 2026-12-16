@@ -127,3 +127,48 @@ export function setMcpServerEnabled(name: string, enabled: boolean): Promise<{ o
     body: { enabled }
   })
 }
+
+/** The `POST /api/mcp/servers` create body (hermes_cli/web_models.py::MCPServerCreate). */
+export interface McpServerCreateInput {
+  name: string
+  url?: string
+  command?: string
+  args?: string[]
+  env?: Record<string, string>
+  auth?: 'header' | 'none' | 'oauth'
+  bearer_token?: string
+}
+
+export function addMcpServer(server: McpServerCreateInput, profile?: ProfileScope): Promise<McpServerSummary> {
+  return hermesApi<McpServerSummary>({
+    ...capabilityScoped(profile),
+    path: '/api/mcp/servers',
+    method: 'POST',
+    body: server
+  })
+}
+
+export function removeMcpServer(name: string, profile?: ProfileScope): Promise<{ ok: boolean }> {
+  return hermesApi<{ ok: boolean }>({
+    ...capabilityScoped(profile),
+    path: `/api/mcp/servers/${encodeURIComponent(name)}`,
+    method: 'DELETE'
+  })
+}
+
+/** One catalog entry: `suggest` is the reviewed manifest's keyword/host metadata
+ *  an older backend does not serve (the composer provider then falls back to
+ *  its static directory). */
+export interface McpCatalogEntry {
+  name: string
+  url?: null | string
+  description?: string
+  suggest?: { hosts: string[]; keywords: string[] }
+}
+
+export function getMcpCatalog(profile?: ProfileScope): Promise<{ diagnostics?: unknown[]; entries: McpCatalogEntry[] }> {
+  return hermesApi<{ diagnostics?: unknown[]; entries: McpCatalogEntry[] }>({
+    ...capabilityScoped(profile),
+    path: '/api/mcp/catalog'
+  })
+}

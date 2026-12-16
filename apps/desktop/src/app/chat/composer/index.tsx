@@ -109,6 +109,7 @@ import { useComposerScope, useComposerSurfaceId } from './scope'
 import { SendTargetHint } from './send-target-hint'
 import { ComposerStatusStack } from './status-stack'
 import { SessionStatusDrawer, StatusDrawerToggle } from './status-stack/drawer'
+import { SuggestionPills } from './suggestion-pills'
 import { extractClipboardImageBlobs, openDirectiveScope } from './text-utils'
 import { composerTextEntryProps, touchTapFocusHandlers } from './touch-text-entry'
 import { ComposerTriggerPopover } from './trigger-popover'
@@ -215,6 +216,7 @@ function ComposerAboveStrip({
     <div className={cn(composerFloatingStrip, 'px-[5px] pb-1.5 empty:hidden')}>
       <SendTargetHint />
       <ActionBadges sessionId={statusSessionId} />
+      <SuggestionPills sessionId={statusSessionId} />
       <PreparedImageRecovery
         occupied={hasComposerPayload || busy || disabled}
         onRestore={onRestoreImage}

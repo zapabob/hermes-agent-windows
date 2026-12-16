@@ -1,3 +1,11 @@
+// Register the built-in draft providers with the suggestion bus (side-effect
+// imports -- the bus itself is provider-agnostic). The repair provider is
+// event-driven and registers through the gateway stream instead.
+import '@/store/suggestion-providers/cron'
+import '@/store/suggestion-providers/github'
+import '@/store/suggestion-providers/mcp'
+import '@/store/suggestion-providers/skill'
+
 import { useAui, useAuiState, useComposerRuntime } from '@assistant-ui/react'
 import { SLASH_COMMAND_RE } from '@hermes/shared'
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -34,6 +42,7 @@ import { isBrowsingHistory } from '@/store/composer-input-history'
 import { adoptInterruptedSend, type InterruptedSendHandlers, restoreInterruptedSend } from '@/store/composer-outbox'
 import { $composerPopout } from '@/store/composer-popout'
 import { migrateQueuedPrompts } from '@/store/composer-queue'
+import { clearDraftSuggestions, sampleComposerDraft } from '@/store/composer-suggestions'
 import { notify } from '@/store/notifications'
 import { $portalShell } from '@/store/shell-variant'
 
@@ -654,6 +663,9 @@ export function useComposerDraft({
       const text = composerRuntime.getState().text
       storeWriter.observed(text)
       draftRef.current = text
+      // Composer suggestion pills for THIS session's draft (debounced and
+      // change-gated in the bus — this is just a timer reset).
+      sampleComposerDraft(sessionIdRef.current ?? null, text)
 
       const editor = editorRef.current
 
@@ -669,6 +681,8 @@ export function useComposerDraft({
     return () => {
       unsubscribe()
       window.clearTimeout(draftPersistTimerRef.current)
+      // Withdraw this composer's draft suggestions (and any pending sample).
+      clearDraftSuggestions(sessionIdRef.current)
     }
   }, [composerRuntime, queueEditRef, storeWriter])
 
