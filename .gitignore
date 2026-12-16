@@ -123,6 +123,10 @@ apps/desktop/electron/**/*.d.ts
 !apps/desktop/src/vite-env.d.ts
 
 # Build/debug artifacts that must never be committed
+# The release build tree (agent payload, staged installers): generated into
+# the checkout by scripts/bundles/*, and the desktop preparation refuses a
+# dirty checkout -- so an unignored build/ would fail every release.
+/build/
 /log.txt
 /sqlite_leak_fix.png
 /*.png.bak
