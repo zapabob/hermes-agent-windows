@@ -30,7 +30,14 @@ $cache = Join-Path $repo '.cache\fork-release'
 $staging = Join-Path $repo 'build\fork-release'
 
 if (-not $Tag) {
-    throw 'Pass -Tag (the release tag the updater parses, e.g. v1.0.0).'
+    throw 'Pass -Tag (the release tag the updater parses, e.g. v1.0.1).'
+}
+
+# The updater's grammar (hermes_cli/update_channel.py _VERSION_CORE): vX.Y.Z
+# with a major of at most three digits. A date tag like v2026.12.17 is NOT a
+# release tag -- fail here, not inside the desktop bundle.
+if ($Tag -notmatch '^v(?:0|[1-9]\d{0,2})\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$') {
+    throw "Not a release tag: '$Tag'. The updater parses release tags as vX.Y.Z (e.g. v1.0.1)."
 }
 
 if (-not (Get-Command python -ErrorAction SilentlyContinue)) {

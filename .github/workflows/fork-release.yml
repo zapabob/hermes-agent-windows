@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag the updater parses (e.g. v1.0.0). The tag names the release and the build version.'
+        description: 'Release tag the updater parses: vX.Y.Z (e.g. v1.0.1), never a date tag. Names the release and the build version.'
         required: true
         type: string
       draft:
@@ -66,6 +66,12 @@ jobs:
           $tag = '${{ inputs.tag }}'
           if (-not $tag) { $tag = '${{ github.ref_name }}' }
           if (-not $tag) { throw 'No release tag: pass the tag input or push a v* tag.' }
+          # The updater's grammar (hermes_cli/update_channel.py _VERSION_CORE):
+          # vX.Y.Z with a major of at most three digits. A date tag like
+          # v2026.12.17 is NOT a release tag -- fail here, not in the bundle.
+          if ($tag -notmatch '^v(?:0|[1-9]\d{0,2})\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$') {
+            throw "Not a release tag: '$tag'. The updater parses release tags as vX.Y.Z (e.g. v1.0.1)."
+          }
           "TAG=$tag" >> $env:GITHUB_ENV
 
       # The CLI/gateway payload: prepare (resolves and caches inputs), then
