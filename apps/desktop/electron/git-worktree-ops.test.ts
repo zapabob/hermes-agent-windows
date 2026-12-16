@@ -160,6 +160,93 @@ test('listBranches: a branch claimed by a worktree is flagged checked out', asyn
   }
 })
 
+test('linked CRUD: switch only the linked checkout and retain dirty content', async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'linked crud ')))
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true }).trim()
+  const main = (...args: string[]) => git(root, ...args)
+  const file = path.join(root, 'tracked.txt')
+  const snapshot = () => [main('rev-parse', 'HEAD'), main('symbolic-ref', 'HEAD'), main('write-tree'),
+    main('status', '--porcelain'), fs.readFileSync(file, 'utf8')]
+  try {
+    main('init', '-b', 'main')
+    // The desktop creates linked roots inside the repo, not alongside it.
+    fs.writeFileSync(path.join(root, '.gitignore'), '/.worktrees/\n')
+    fs.writeFileSync(file, 'main\n')
+    main('add', '.')
+    main('-c', 'user.name=Fixture', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'base')
+    const before = snapshot()
+    assert.equal((await listWorktrees(root, 'git')).length, 1)
+    const tree = await addWorktree(root, { name: 'linked', branch: 'topic', base: 'main' }, 'git')
+    assert.equal(path.resolve(tree.path), path.join(root, '.worktrees', 'linked'))
+    const rows = () => listWorktrees(root, 'git')
+    assert.deepEqual((await rows()).map(row => [row.branch, row.isMain]), [['main', true], ['topic', false]])
+    assert.deepEqual(snapshot(), before)
+    const linked = path.join(tree.path, 'tracked.txt')
+    fs.writeFileSync(linked, 'topic\n')
+    git(tree.path, '-c', 'user.name=Fixture', '-c', 'user.email=test@example.invalid', 'commit', '-am', 'linked')
+    const tip = git(tree.path, 'rev-parse', 'HEAD')
+    assert.notEqual(tip, before[0])
+    main('branch', 'updated', 'main')
+    await switchBranch(tree.path, 'updated', 'git')
+    assert.equal((await rows())[1]?.branch, 'updated')
+    assert.equal(git(tree.path, 'rev-parse', 'HEAD'), before[0])
+    assert.equal(fs.readFileSync(linked, 'utf8').trim(), 'main')
+    assert.deepEqual(snapshot(), before)
+    fs.writeFileSync(linked, 'keep this edit')
+    await assert.rejects(() => removeWorktree(root, tree.path, {}, 'git'), /force/i)
+    assert.equal(fs.readFileSync(linked, 'utf8'), 'keep this edit')
+    assert.equal((await rows())[1]?.branch, 'updated')
+    assert.deepEqual(snapshot(), before)
+    git(tree.path, 'restore', 'tracked.txt')
+    await removeWorktree(root, tree.path, {}, 'git')
+    assert.equal(fs.existsSync(tree.path), false)
+    assert.equal((await rows()).length, 1)
+    assert.equal(main('rev-parse', 'topic'), tip)
+    assert.equal(main('rev-parse', 'updated'), before[0])
+    assert.deepEqual(snapshot(), before)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+for (const mode of ['clean', 'dirty', 'force'] as const) {
+  test(`removeWorktree: ${mode} preserves the branch and main checkout`, async () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-delete-')))
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim()
+
+    try {
+      await ensureGitRepo('git', dir)
+      assert.ok(fs.statSync(path.join(dir, '.git')).isDirectory())
+      const head = git('rev-parse', 'HEAD')
+      const branch = 'delete-fixture'
+      git('branch', branch)
+      const tree = path.join(dir, 'linked checkout')
+      git('worktree', 'add', tree, branch)
+      const registered = () => git('worktree', 'list', '--porcelain').includes(`branch refs/heads/${branch}`)
+      assert.ok(registered())
+      const marker = path.join(tree, 'untracked.txt')
+      if (mode !== 'clean') fs.writeFileSync(marker, 'keep me')
+
+      if (mode === 'dirty') {
+        await assert.rejects(() => removeWorktree(dir, tree, {}, 'git'), /force/i)
+        assert.equal(fs.readFileSync(marker, 'utf8'), 'keep me')
+        assert.ok(registered())
+      } else {
+        const options = mode === 'force' ? { force: true } : {}
+        const result = await removeWorktree(dir, tree, options, 'git')
+        assert.equal(path.resolve(result.removed), tree)
+        assert.equal(fs.existsSync(tree), false)
+        assert.equal(registered(), false)
+      }
+      assert.equal(git('rev-parse', `refs/heads/${branch}`), head)
+      assert.equal(git('rev-parse', 'HEAD'), head)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+}
+
 test('listBranches: empty on a non-repo path', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-nonrepo-'))
 

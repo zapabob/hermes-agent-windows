@@ -9,6 +9,18 @@ import { $shellChoice } from '@/store/shell-variant'
 
 import { SecurityView } from './index'
 
+const listItems = vi.fn()
+const inspectItem = vi.fn()
+const restoreItem = vi.fn()
+const deleteItem = vi.fn()
+const dummy = (id: number) => ({
+  id: String(id),
+  original_path: `dummy-${id}.txt`,
+  created_at: '2026-01-01T00:00:00Z',
+  size: 0,
+  verdict: 'UNKNOWN',
+  findings_json: '[]'
+})
 const getSecurityStatus = vi.fn()
 const runSecurityScan = vi.fn()
 const runSecurityPostureAudit = vi.fn()
@@ -26,12 +38,19 @@ vi.mock('@/store/gateway', async () => {
   }
 })
 
+vi.mock('@/api/client', async () => {
+  const { atom } = await import('nanostores')
+  return { $apiRequestScope: atom({ profile: null, connectionId: null }) }
+})
+
 vi.mock('@/hermes', () => ({
   getApiRequestConnection: () => null,
   getApiRequestProfile: () => null,
-  deleteQuarantineItem: vi.fn(),
+  deleteQuarantineItem: (id: string) => deleteItem(id),
+  listQuarantineItems: (offset: number) => listItems(offset),
+  inspectQuarantineItem: (id: string) => inspectItem(id),
   getSecurityStatus: () => getSecurityStatus(),
-  restoreQuarantineItem: vi.fn(),
+  restoreQuarantineItem: (id: string) => restoreItem(id),
   runSecurityPostureAudit: (request: unknown) => runSecurityPostureAudit(request),
   runSecurityScan: (request: unknown) => runSecurityScan(request),
   setSecurityWatch: (action: unknown) => setSecurityWatch(action),
@@ -107,6 +126,7 @@ const posture: SecurityPostureReport = {
 }
 
 beforeEach(() => {
+  listItems.mockResolvedValue({ items: [] })
   activation.epoch = 0
   $gateway.set(null)
   getSecurityStatus.mockResolvedValue(status)
@@ -329,5 +349,57 @@ describe('SecurityView', () => {
     expect(await screen.findByText('clamav: Win.Test.Fixture')).toBeTruthy()
     expect(screen.getByText('12')).toBeTruthy()
     expect(screen.getByText('Active feed status')).toBeTruthy()
+  })
+
+  it('loads beyond the status window and renders selected detail evidence', async () => {
+    listItems.mockResolvedValue({
+      items: Array.from({ length: 30 }, (_, i) => dummy(i + 1))
+    })
+    inspectItem.mockResolvedValue({
+      id: '30',
+      sha256: 'fixture-hash',
+      findings: [],
+      blob_present: false
+    })
+    render(<SecurityView />)
+    expect(await screen.findByText('dummy-30.txt')).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Details' })[29]!)
+    expect(await screen.findByText('fixture-hash')).toBeTruthy()
+    expect(inspectItem).toHaveBeenCalledWith('30')
+  })
+
+  it('retains status and offers refresh after a failed list request', async () => {
+    listItems.mockRejectedValueOnce(new Error('list offline')).mockResolvedValue({ items: [dummy(1)] })
+    render(<SecurityView />)
+    expect(await screen.findByText('list offline')).toBeTruthy()
+    expect(screen.queryByText('No files are in quarantine.')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh security status' }))
+    expect(await screen.findByText('dummy-1.txt')).toBeTruthy()
+  })
+
+  it.each(['Restore', 'Delete'])('retries only the read after %s', async label => {
+    listItems.mockResolvedValueOnce({ items: [dummy(1)] })
+      .mockRejectedValueOnce(new Error('retry list'))
+      .mockResolvedValue({ items: [dummy(2)] })
+    render(<SecurityView />)
+    fireEvent.click(await screen.findByRole('button', { name: label }))
+    expect(await screen.findByText('retry list')).toBeTruthy()
+    expect(screen.queryByText('dummy-1.txt')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh security status' }))
+    expect(await screen.findByText('dummy-2.txt')).toBeTruthy()
+    expect(label === 'Restore' ? restoreItem : deleteItem).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps confirmed restore and delete available after inspection fails', async () => {
+    listItems.mockResolvedValue({ items: [dummy(1)] })
+    inspectItem.mockRejectedValueOnce(new Error('detail offline'))
+    render(<SecurityView />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Details' }))
+    expect(await screen.findByText('detail offline')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
+    await waitFor(() => expect(restoreItem).toHaveBeenCalledWith('1'))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(deleteItem).toHaveBeenCalledWith('1'))
+    expect(confirm).toHaveBeenCalledTimes(2)
   })
 })

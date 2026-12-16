@@ -199,3 +199,20 @@ export function deleteQuarantineItem(id: string): Promise<{ deleted: boolean; id
     method: 'DELETE'
   })
 }
+
+export type QuarantineDetail = Omit<QuarantineItem, 'findings_json'> & {
+  findings: unknown[]
+  blob_present: boolean
+}
+
+export function listQuarantineItems(offset?: number): Promise<{ items: QuarantineItem[]; has_more?: boolean }> {
+  const query = offset === undefined ? '' : `?offset=${offset}&limit=50`
+  return hermesApi({ ...profileScoped(), path: `/api/security/quarantine${query}` })
+}
+
+export function inspectQuarantineItem(id: string): Promise<QuarantineDetail> {
+  return hermesApi({
+    ...profileScoped(),
+    path: `/api/security/quarantine/${encodeURIComponent(id)}`
+  })
+}

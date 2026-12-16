@@ -3982,8 +3982,11 @@ def _try_payment_fallback(
     skip = failed_provider.lower().strip()
     # The SESSION's provider decides whether discovery is allowed: a live `/model xai-oauth` session
     # over a persisted ``provider: auto`` is a selection, so the disk value alone is not the answer.
-    main_provider = _normalize_main_runtime(main_runtime).get("provider") or _read_main_provider()
-    if not _discovery_chain_allowed(main_provider, task):
+    runtime = _normalize_main_runtime(main_runtime)
+    main_provider = runtime.get("provider") or _read_main_provider()
+    if not _discovery_chain_allowed(main_provider, task) or _local_main_selected(
+        main_provider, runtime.get("base_url", "")
+    ):
         return None, None, ""
     skip_labels = {skip}
     if main_provider and main_provider.lower() in skip:
@@ -4370,6 +4373,24 @@ def _try_main_provider_route(
     return client, resolved or main_model, resolved_provider
 
 
+def _local_main_selected(provider: str, base_url: str = "") -> bool:
+    """An unavailable local model is not consent to discover a hosted replacement."""
+    from agent.model_metadata import is_local_endpoint
+
+    provider = (provider or "").strip().lower()
+    if base_url:
+        return is_local_endpoint(base_url)
+    if provider in {"ollama", "llama-cpp", "llama.cpp", "lmstudio"}:
+        return True
+    if provider in {"", "auto", "custom"}:
+        return is_local_endpoint(_read_main_base_url())
+    # Named endpoints can keep their URL only in the providers map.
+    from hermes_cli.runtime_provider import _get_named_custom_provider
+
+    entry = _get_named_custom_provider(provider, resolve_credentials=False) or {}
+    return is_local_endpoint(entry.get("base_url") or "")
+
+
 def _discovery_chain_allowed(main_provider: str, task: Optional[str] = None) -> bool:
     """The built-in discovery chain is a convenience for installs with NO selected main provider.
     Once the user picked one, every auxiliary route must be a provider they configured (main,
@@ -4432,7 +4453,7 @@ def _resolve_auto_route(
         task, main_provider or "auto", reason="main provider unavailable")
     if fb_client is not None:
         return fb_client, fb_model, fb_label
-    if not _discovery_chain_allowed(main_provider, task):
+    if not _discovery_chain_allowed(main_provider, task) or _local_main_selected(main_provider, base_url):
         return None, None, ""
     return _try_discovery_chain()
 
@@ -5404,6 +5425,15 @@ def _vision_auto_route(
         client, default_model = _vision_main_provider_client(main_provider, main_model, runtime, resolved_model, resolved_api_mode)
         if client is not None:
             return _finalize_vision_client(main_provider, client, default_model, resolved_model, async_mode)
+    if _local_main_selected(main_provider, runtime.get("base_url", "")):
+        # A declared vision chain is consent; an unrelated saved login is not.
+        client, model, label = _try_configured_fallback_chain(
+            "vision", main_provider, reason="main vision unavailable",
+            failed_base_url=runtime.get("base_url", ""),
+        )
+        if client is not None:
+            return _finalize_vision_client(_fallback_provider_from_label(label), client, model, None, async_mode)
+        return None, None, None
     # Aggregators use their dedicated vision model, not the user's main model.
     for candidate in _VISION_AUTO_PROVIDER_ORDER:
         if candidate == main_provider:

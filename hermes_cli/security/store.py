@@ -259,6 +259,16 @@ class SecurityStore:
             "last_signature_update": update["last_signature_update"],
         }
 
+    def quarantine_page(self, offset: int, limit: int) -> dict[str, Any]:
+        if not self.available:
+            return {"items": [], "has_more": False}
+        with self.connection() as con:
+            rows = con.execute(
+                "SELECT * FROM quarantine_items WHERE restored_at IS NULL AND deleted_at IS NULL "
+                "ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?", (limit + 1, offset)
+            ).fetchall()
+        return {"items": [dict(row) for row in rows[:limit]], "has_more": len(rows) > limit}
+
     def status_rows(self, table: str, limit: int = 50) -> list[dict[str, Any]]:
         allowed = {"feed_state", "quarantine_items", "detection_events"}
         if table not in allowed:

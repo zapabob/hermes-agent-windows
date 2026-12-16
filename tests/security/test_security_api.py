@@ -260,3 +260,42 @@ def test_security_quarantine_delete_uses_requested_profile(
 
     assert observed == [(requested_home, "item-7")]
     assert result == {"ok": True, "id": "item-7", "deleted": True}
+
+
+def test_quarantine_reads_authenticated_http(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from hermes_cli import web_server as dashboard
+    from hermes_cli.security.store import SecurityStore
+
+    profile = tmp_path / "profiles" / "fixture"
+    store = SecurityStore(profile / "security")
+    with store.connection() as db:
+        db.executemany(
+            "INSERT INTO quarantine_items (id, blob_name, original_path, original_filename, "
+            "sha256, size, verdict, findings_json, created_at) VALUES (?, ?, ?, ?, ?, 0, 'UNKNOWN', '[]', ?)",
+            [(str(i), f"dummy-{i}", f"dummy-{i}.txt", f"dummy-{i}.txt", "0" * 64,
+              f"2026-01-{i:02d}T00:00:00Z") for i in range(1, 31)],
+        )
+    monkeypatch.setattr(web_server_profiles, "_resolve_profile_dir", lambda name: profile if name == "fixture" else None)
+    monkeypatch.setattr(app.state, "bound_host", None, raising=False)
+    monkeypatch.setattr(dashboard, "_SESSION_TOKEN", "fixture-only")
+    client = TestClient(app)
+    base = "/api/security/quarantine"
+    params = {"profile": "fixture"}
+    for path in (base, base + "/1"):
+        assert client.get(path, params=params).status_code == 401
+    client.headers.update({"Authorization": "Bearer fixture-only"})
+    listing = client.get(base, params=params)
+    assert listing.status_code == 200
+    assert {row["id"] for row in listing.json()["items"]} == {str(i) for i in range(1, 31)}
+    detail = client.get(base + "/1", params=params)
+    assert detail.status_code == 200
+    assert detail.json()["original_filename"] == "dummy-1.txt"
+    assert detail.json()["findings"] == []
+    assert detail.json()["blob_present"] is False
+    assert client.get(base + "/missing", params=params).status_code == 404
+    assert len(store.status_rows("quarantine_items", 200)) == 30
+    first = client.get(base, params={**params, "offset": 0, "limit": 20}).json()
+    last = client.get(base, params={**params, "offset": 20, "limit": 20}).json()
+    assert first["has_more"] and not last["has_more"]
+    assert [row["id"] for row in first["items"] + last["items"]] == [str(i) for i in range(30, 0, -1)]
+    assert client.get(base, params={**params, "limit": 201}).status_code == 422

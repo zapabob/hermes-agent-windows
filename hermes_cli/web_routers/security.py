@@ -141,7 +141,17 @@ async def security_watch(body: SecurityWatchRequest, profile: Optional[str] = No
 
 
 @router.get("/api/security/quarantine")
-async def security_quarantine_list(profile: Optional[str] = None):
+async def security_quarantine_list(
+    profile: Optional[str] = None, offset: int = 0, limit: Optional[int] = None,
+):
+    # Preserve the legacy unpaged response for existing callers.
+    if limit is not None or offset:
+        if limit is None or not 1 <= limit <= 200 or not 0 <= offset <= 2**31 - 1:
+            raise HTTPException(status_code=422, detail="Invalid quarantine page")
+        return await asyncio.to_thread(
+            _call_security_for_profile, profile,
+            lambda service: service.store.quarantine_page(offset, limit), read_only=True,
+        )
     items = await asyncio.to_thread(
         _call_security_for_profile,
         profile,

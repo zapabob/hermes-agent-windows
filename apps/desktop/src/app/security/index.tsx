@@ -1,7 +1,8 @@
 import { useStore } from '@nanostores/react'
 import type * as React from 'react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { $apiRequestScope } from '@/api/client'
 import { PAGE_INSET_X } from '@/app/layout-constants'
 import { PageHeader } from '@/app/redesign/page-header'
 import { PageSectionHeader } from '@/app/redesign/page-section'
@@ -16,6 +17,9 @@ import {
   getApiRequestConnection,
   getApiRequestProfile,
   getSecurityStatus,
+  inspectQuarantineItem,
+  listQuarantineItems,
+  type QuarantineDetail,
   type QuarantineItem,
   restoreQuarantineItem,
   runSecurityPostureAudit,
@@ -141,6 +145,20 @@ function useSecurityCenter() {
   const { t } = useI18n()
   const s = t.security
   const [status, setStatus] = useState<SecurityStatus | null>(null)
+  const [items, setItems] = useState<QuarantineItem[] | null>(null)
+  const [detail, setDetail] = useState<QuarantineDetail | null>(null)
+  const generation = useRef(0)
+  const page = useRef(0)
+  const [more, setMore] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const locked = useRef(false)
+  const mounted = useRef(true)
+  const profile = getApiRequestProfile()
+  const connection = getApiRequestConnection()
+  const activation = gatewayActivationEpoch()
+  const current = useCallback(() => mounted.current && profile === getApiRequestProfile() &&
+    connection === getApiRequestConnection() && activation === gatewayActivationEpoch(),
+    [activation, connection, profile])
   const [busy, setBusy] = useState<null | string>(null)
   const [error, setError] = useState<null | string>(null)
   const [customPath, setCustomPath] = useState('')
@@ -149,33 +167,52 @@ function useSecurityCenter() {
   const activeRoute = useStore($activeGatewayRoute)
   const activeGateway = useStore($gateway)
 
-  const refresh = useCallback(async () => {
-    const epoch = gatewayActivationEpoch()
-
+  const refresh = useCallback(async (offset = page.current) => {
+    if (!current()) return
+    const request = ++generation.current
+    const valid = () => current() && request === generation.current
+    page.current = offset
+    setLoading(true)
+    setError(null)
+    setDetail(null)
+    setMore(false)
+    setItems(null)
     try {
-      setError(null)
-      const response = await getSecurityStatus()
-
-      if (epoch === gatewayActivationEpoch()) {
-        setStatus(response)
+      const [summary, listing] = await Promise.allSettled([getSecurityStatus(), listQuarantineItems(offset)])
+      if (!valid()) return
+      if (summary.status === 'fulfilled') setStatus(summary.value)
+      if (listing.status === 'rejected') throw listing.reason
+      if (offset && listing.value.items.length === 0) {
+        // A concurrent removal can invalidate even the preceding page.
+        page.current = 0
+        const first = await listQuarantineItems(0)
+        if (!valid()) return
+        setItems(first.items)
+        setMore(Boolean(first.has_more))
+      } else {
+        setItems(listing.value.items)
+        setMore(Boolean(listing.value.has_more))
       }
+      if (summary.status === 'rejected') throw summary.reason
     } catch (err) {
-      if (epoch !== gatewayActivationEpoch()) {
-        return
-      }
-
+      if (!valid()) return
       setError(err instanceof Error ? err.message : String(err))
       notifyError(err, s.failedLoad)
+    } finally {
+      if (valid()) setLoading(false)
     }
-  }, [s.failedLoad])
+  }, [current, s.failedLoad])
 
   useEffect(() => {
+    mounted.current = true
     setPosture(null)
     setScanResults([])
     setStatus(null)
+    setItems(null)
     setBusy(null)
     setError(null)
-    void refresh()
+    void refresh(0)
+    return () => { mounted.current = false; generation.current++ }
   }, [refresh, activeRoute, activeGateway])
 
   useEffect(() => {
@@ -183,40 +220,35 @@ function useSecurityCenter() {
       return
     }
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
+      if (!locked.current && !loading && document.visibilityState === 'visible') {
         void refresh()
       }
     }, 60_000)
     return () => window.clearInterval(timer)
-  }, [busy, refresh, activeGateway, activeRoute])
+  }, [busy, loading, refresh, activeGateway, activeRoute])
 
   const run = useCallback(
     async (name: string, operation: () => Promise<unknown>) => {
-      const epoch = gatewayActivationEpoch()
-
+      if (!current() || locked.current) return
+      locked.current = true
+      generation.current++
+      setLoading(false)
+      setDetail(null)
       setBusy(name)
       setError(null)
-
       try {
         await operation()
-
-        if (epoch === gatewayActivationEpoch()) {
-          await refresh()
-        }
+        // Retry is GET only: never replay a confirmed destructive operation.
+        if (current()) await refresh()
       } catch (err) {
-        if (epoch !== gatewayActivationEpoch()) {
-          return
-        }
-
+        if (!current()) return
         setError(err instanceof Error ? err.message : String(err))
         notifyError(err, s.actionFailed)
       } finally {
-        if (epoch === gatewayActivationEpoch()) {
-          setBusy(null)
-        }
+        locked.current = false
+        if (current()) setBusy(null)
       }
-    },
-    [refresh, s.actionFailed]
+    }, [current, refresh, s.actionFailed]
   )
 
   const scan = useCallback(
@@ -290,7 +322,7 @@ function useSecurityCenter() {
         throw new Error(result.error || result.state)
       }
     })
-  }, [run, s])
+  }, [current, run, s])
 
   const toggleWatch = useCallback(async () => {
     if (!status) {
@@ -304,26 +336,41 @@ function useSecurityCenter() {
     }
   }, [run, status, s.watcher, t.common.off, t.common.on])
 
+  const inspect = async (id: string) => {
+    if (!current() || locked.current || loading) return
+    const request = ++generation.current
+    const valid = () => current() && request === generation.current
+    setDetail(null)
+    setError(null)
+    if (detail?.id === id) return
+    try {
+      const value = await inspectQuarantineItem(id)
+      if (valid() && value.id === id) setDetail(value)
+    } catch (err) {
+      if (valid()) setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
   const restore = useCallback(
     async (item: QuarantineItem) => {
-      if (!(await confirmForCurrentProfile({ title: s.confirmRestore, confirmLabel: s.restore }))) {
+      if (!current() || !(await confirmForCurrentProfile({ title: s.confirmRestore, confirmLabel: s.restore }))) {
         return
       }
 
       await run(`restore:${item.id}`, () => restoreQuarantineItem(item.id))
     },
-    [run, s]
+    [current, run, s]
   )
 
   const remove = useCallback(
     async (item: QuarantineItem) => {
-      if (!(await confirmForCurrentProfile({ title: s.confirmDelete, confirmLabel: s.delete, destructive: true }))) {
+      if (!current() || !(await confirmForCurrentProfile({ title: s.confirmDelete, confirmLabel: s.delete, destructive: true }))) {
         return
       }
 
       await run(`delete:${item.id}`, () => deleteQuarantineItem(item.id))
     },
-    [run, s]
+    [current, run, s]
   )
 
   const engines = useMemo(() => Object.entries(status?.engines ?? {}), [status?.engines])
@@ -337,8 +384,13 @@ function useSecurityCenter() {
 
   return {
     auditPosture,
-    busy,
+    busy: busy ?? (loading ? 'page' : null),
+    offset: page.current,
+    more,
     customPath,
+    detail,
+    inspect,
+    items: items?.filter(item => !item.deleted_at && !item.restored_at),
     engines,
     error,
     posture,
@@ -356,7 +408,14 @@ function useSecurityCenter() {
   }
 }
 
-export function SecurityView({
+export function SecurityView(props: SecurityViewProps) {
+  const scope = useStore($apiRequestScope)
+  useStore($activeGatewayRoute)
+  useStore($gateway)
+  return <ScopedSecurityView key={JSON.stringify([scope.profile, scope.connectionId, gatewayActivationEpoch()])} {...props} />
+}
+
+function ScopedSecurityView({
   setStatusbarItemGroup: _setStatusbarItemGroup,
   className,
   ...props
@@ -603,7 +662,20 @@ export function SecurityView({
 
             <section className="py-6">
               {heading(s.encryptedQuarantine)}
-              {status.quarantine.filter(item => !item.deleted_at && !item.restored_at).length === 0 ? (
+              {(center.offset > 0 || center.more) && (
+                <div className="mt-2 flex items-center gap-2">
+                  <Button disabled={busy !== null || !center.offset} onClick={() => void refresh(center.offset - 50)}>
+                    ← {Math.max(1, center.offset / 50)}
+                  </Button>
+                  <span aria-live="polite">{1 + center.offset / 50}</span>
+                  <Button disabled={busy !== null || !center.more} onClick={() => void refresh(center.offset + 50)}>
+                    {2 + center.offset / 50} →
+                  </Button>
+                </div>
+              )}
+              {!center.items ? (
+                <p className="mt-4 text-xs">{s.unavailable}</p>
+              ) : center.items.length === 0 ? (
                 <p className="mt-4 text-xs text-(--ui-text-tertiary)">{s.noQuarantine}</p>
               ) : (
                 <div className="mt-4 overflow-x-auto">
@@ -619,9 +691,7 @@ export function SecurityView({
                       </tr>
                     </thead>
                     <tbody>
-                      {status.quarantine
-                        .filter(item => !item.deleted_at && !item.restored_at)
-                        .map(item => (
+                      {center.items.map(item => (
                           <tr className="border-t border-(--ui-stroke-secondary)" key={item.id}>
                             <td className="py-2 pr-4 whitespace-nowrap">{formatTime(item.created_at)}</td>
                             <td
@@ -629,6 +699,13 @@ export function SecurityView({
                               title={item.original_path}
                             >
                               {item.original_path}
+                              {center.detail?.id === item.id && (
+                                <div className="mt-2 whitespace-normal break-all" role="status">
+                                  <div>SHA-256: <code>{center.detail.sha256}</code></div>
+                                  <div>{s.evidence}: {formatEvidence(JSON.stringify(center.detail.findings))}</div>
+                                  {!center.detail.blob_present && <div>{s.encryptedQuarantine}: {s.unavailable}</div>}
+                                </div>
+                              )}
                             </td>
                             <td className={cn('py-2 pr-4 font-mono text-[11px]', toneForVerdict(item.verdict))}>
                               {item.verdict}
@@ -642,6 +719,15 @@ export function SecurityView({
                             <td className="py-2 pr-4 whitespace-nowrap">{formatBytes(item.size)}</td>
                             <td className="py-2">
                               <div className="flex gap-3">
+                                <Button
+                                  disabled={busy !== null}
+                                  aria-expanded={center.detail?.id === item.id}
+                                  onClick={() => void center.inspect(item.id)}
+                                  size="inline"
+                                  variant="text"
+                                >
+                                  {t.notifications.details}
+                                </Button>
                                 <Button
                                   disabled={busy !== null}
                                   onClick={() => void restore(item)}
