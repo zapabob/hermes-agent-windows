@@ -85,7 +85,10 @@ jobs:
           # reuse of an earlier claim.
           $claim = 'rc.${{ github.run_number }}-' + $env:TAG
           if (-not (git rev-parse -q --verify "refs/tags/$claim")) {
-            git tag -a $claim -m "Release claim $claim" "$env:TAG^{commit}"
+            # The runner has no git identity; -c keeps it job-local (never a
+            # global config write) and the tag still gets a tagger timestamp.
+            git -c user.name='Hermes Release' -c user.email='release@hermes.invalid' `
+              tag -a $claim -m "Release claim $claim" "$env:TAG^{commit}"
             if ($LASTEXITCODE -ne 0) { throw "could not create claim tag $claim" }
             git push origin "refs/tags/$claim"
             if ($LASTEXITCODE -ne 0) { throw "could not push claim tag $claim" }
