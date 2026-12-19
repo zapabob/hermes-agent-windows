@@ -21,6 +21,7 @@ from typing import Any, Callable
 from agent.verify.recipes import Recipe
 from hermes_cli._subprocess_compat import windows_hide_flags
 from hermes_cli.process_identity import release_process_group_once_empty, spawn_owned
+from terminal_backends.local import build_subprocess_env
 
 DEFAULT_PHASE_TIMEOUT = 600.0
 DEFAULT_READY_TIMEOUT = 60.0
@@ -95,13 +96,31 @@ def _tail(text: str, limit: int = _TAIL_CHARS) -> str:
     return text[-limit:] if len(text) > limit else text
 
 
+def _phase_env() -> dict[str, str]:
+    """The environment for the project's commands: the standard child env, and on a sealed Windows
+    package the terminal's PATH on top. There Hermes's PATH puts the packaged npm/node/Git first,
+    and a cmd.exe child may not start anything inside the package (#161495), so the commands get
+    the user's tools first, then Hermes's verified copies outside the package."""
+    from pm.user_facing import applies, git_path_for_children, user_facing_path
+
+    env = build_subprocess_env()
+    if not applies():
+        return env
+    key = next((k for k in env if k.upper() == "PATH"), "PATH")
+    env[key] = git_path_for_children(user_facing_path(env.get(key, "")))
+    return env
+
+
 def _run_phase_command(
     phase: str, command: str, root: Path, timeout: float,
     on_output: Callable[[str], None] | None = None,
 ) -> PhaseResult:
     started = time.monotonic()
     try:
-        proc = subprocess.run(command, cwd=str(root), timeout=timeout, **_SUBPROCESS_KW, check=False)
+        proc = subprocess.run(
+            command, cwd=str(root), timeout=timeout, env=_phase_env(),
+            **_SUBPROCESS_KW, check=False,
+        )
         output, exit_code, timed_out = proc.stdout or "", proc.returncode, False
     except subprocess.TimeoutExpired as exc:
         raw = exc.output
@@ -179,7 +198,9 @@ def _run_start_phase(
     started = time.monotonic()
     # Owned: the app leads its own group (clean group teardown below) and that group dies with this
     # process if it is killed mid-poll, instead of leaving the dev server running on the port.
-    proc = spawn_owned(recipe.start, purpose="verify-app", cwd=str(root), **_SUBPROCESS_KW)
+    proc = spawn_owned(
+        recipe.start, purpose="verify-app", cwd=str(root), env=_phase_env(), **_SUBPROCESS_KW,
+    )
     output = ""
     try:
         ready, status, error = _poll_readiness(url, ready_timeout)
@@ -208,7 +229,7 @@ def _compose_live_state_reason(root: Path) -> str | None:
             cwd=root, capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL,
             # console-less backend: docker.exe is a console binary — no flash (no-op on POSIX).
             creationflags=windows_hide_flags(),
-            check=False,
+            env=build_subprocess_env(), check=False,
         )
     except FileNotFoundError:
         return None

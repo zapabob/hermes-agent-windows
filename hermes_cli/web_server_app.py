@@ -211,22 +211,13 @@ async def standalone_lifespan(app: "FastAPI"):
             _terminate_desktop_managed_gateway()
 
 
-def _list_cloud_machines_at_boot() -> None:
-    """List the install's Hermes Cloud machines once, so an existing Nous sign-in saves them with no
-    Machines page open. Signed out, it makes no portal call. Never raises: the gateway serves on."""
-    from hermes_cli.cloud_agents import machines
-
-    try:
-        machines.list_in_background()  # binds the default profile's scope itself (the login is global)
-    except Exception:
-        logger.warning("Hermes Cloud machines were not listed at boot", exc_info=True)
-
-
 @asynccontextmanager
 async def http_lifespan(app: FastAPI):
     """The gateway already owns schema, rooms, scheduler and model services."""
     from contextlib import AsyncExitStack
 
+    from hermes_cli.cloud_agents import machines
+    from hermes_cli.pool_claim import is_pool_unclaimed
     from hermes_cli.web_server import _dashboard_selftest_loop
     from hermes_cli.web_server_chat import PTY_REGISTRY
     from hermes_cli.web_server_surface import policy
@@ -240,14 +231,12 @@ async def http_lifespan(app: FastAPI):
         asyncio.create_task(run_reaper(PTY_REGISTRY), name="gateway-api-pty-reaper"),
         asyncio.create_task(_dashboard_selftest_loop(), name="gateway-api-selftest"),
     ]
-    # Off the loop: resolving the Nous login may refresh it over the network.
-    threading.Thread(target=contextvars.copy_context().run, args=(_list_cloud_machines_at_boot,),
-                     name="cloud-list-at-boot", daemon=True).start()
+    # A warm slot mounts this listener before sign-in. apply_claim must start owner services too.
+    if not is_pool_unclaimed():
+        machines.start_discovery("cloud-list-at-boot")
     try:
         async with AsyncExitStack() as surface:
-            if policy(app.state).host_terminal:
-                from hermes_cli.web_host_terminal_sessions import host_terminal_lifespan
-                await surface.enter_async_context(host_terminal_lifespan(app))
+            await surface.enter_async_context(_host_terminals(app))
             if policy(app.state).gateway_connections:
                 from hermes_cli import gateway_connections_ssh
                 from hermes_cli.gateway_connections_watch import watch_store
@@ -279,21 +268,47 @@ def _resume_security_watch_on_startup() -> None:
 
 
 @asynccontextmanager
+async def _host_terminals(app: FastAPI):
+    """The host-terminal service, on a surface whose policy opens host shells."""
+    from hermes_cli.web_server_surface import policy
+
+    if not policy(app.state).host_terminal:
+        yield
+        return
+    from hermes_cli.web_host_terminal_sessions import host_terminal_lifespan
+
+    async with host_terminal_lifespan(app):
+        yield
+
+
+@asynccontextmanager
 async def app_lifespan(app: FastAPI):
-    lifespan = http_lifespan if getattr(app.state, "gateway_runner", None) is not None else standalone_lifespan
-    async with lifespan(app):
-        if os.name != "nt":
-            yield
-            return
+    gateway = getattr(app.state, "gateway_runner", None) is not None
 
-        from hermes_cli.security.maintenance import maintain_definitions
+    if os.name != "nt":
+        if gateway:
+            async with http_lifespan(app):
+                yield
+        else:
+            async with standalone_lifespan(app), _host_terminals(app):
+                yield
+        return
 
-        stop = threading.Event()
-        threading.Thread(target=contextvars.copy_context().run, args=(_resume_security_watch_on_startup,),
-                         name="security-watch-resume", daemon=True).start()
-        threading.Thread(target=contextvars.copy_context().run, args=(maintain_definitions, stop),
-                         name="security-definition-check", daemon=True).start()
-        try:
-            yield
-        finally:
-            stop.set()
+    # Windows Security Center: resume the watcher this backend's profile asked for and keep
+    # definition maintenance running for the lifespan's whole lifetime, gateway or standalone.
+    from hermes_cli.security.maintenance import maintain_definitions
+
+    stop = threading.Event()
+    threading.Thread(target=contextvars.copy_context().run, args=(_resume_security_watch_on_startup,),
+                     name="security-watch-resume", daemon=True).start()
+    threading.Thread(target=contextvars.copy_context().run, args=(maintain_definitions, stop),
+                     name="security-definition-check", daemon=True).start()
+    try:
+        if gateway:
+            async with http_lifespan(app):
+                yield
+        else:
+            async with standalone_lifespan(app), _host_terminals(app):
+                yield
+    finally:
+        stop.set()
