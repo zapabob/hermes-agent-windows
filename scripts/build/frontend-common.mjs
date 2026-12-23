@@ -162,7 +162,13 @@ export async function rmTree(dir) {
 }
 
 export function isMain(url) {
-  return process.argv[1] && url === pathToFileURL(path.resolve(process.argv[1])).href
+  if (!process.argv[1]) return false
+  const entry = path.resolve(process.argv[1])
+  try {
+    return realpathSync(fileURLToPath(url)) === realpathSync(entry)
+  } catch {
+    return url === pathToFileURL(entry).href
+  }
 }
 
 export function frontendArgs(args, extra = {}) {

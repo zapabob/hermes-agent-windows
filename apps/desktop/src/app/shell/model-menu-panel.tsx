@@ -9,6 +9,11 @@ import { DropdownMenuItem, dropdownMenuRow } from '@/components/ui/dropdown-menu
 import { useI18n } from '@/i18n'
 import { modelOptionsQueryKey, requestModelOptions } from '@/lib/model-options'
 import { cn } from '@/lib/utils'
+import {
+  $visibleModels,
+  reconcileVisibleKeysAfterCatalogRefresh,
+  setVisibleModels
+} from '@/store/model-visibility'
 import { $currentModelSource } from '@/store/session'
 
 import { LocalSetupMenuRow } from './local-setup-menu-row'
@@ -55,6 +60,10 @@ export function ModelMenuPanel({ onFollowDefaultModel, ...props }: ModelMenuPane
     try {
       const queryKey = modelOptionsQueryKey(profile, activeSessionId, ownerConnectionId)
 
+      // A refresh is the moment the catalog can legitimately grow; fold new
+      // families into the user's persisted set (and drop ones that disappeared)
+      // so they actually appear instead of staying hidden by the old snapshot.
+      const previous = queryClient.getQueryData<ModelOptionsResult>(queryKey)
       const next = await requestModelOptions({
         gateway,
         profile,
@@ -62,6 +71,16 @@ export function ModelMenuPanel({ onFollowDefaultModel, ...props }: ModelMenuPane
         request: requestGateway,
         sessionId: activeSessionId
       })
+
+      const reconciled = reconcileVisibleKeysAfterCatalogRefresh(
+        previous ? $visibleModels.get() : null,
+        previous?.providers ?? [],
+        next.providers ?? []
+      )
+
+      if (reconciled) {
+        setVisibleModels(reconciled, next.providers ?? [])
+      }
 
       // The refreshed catalog is a hint list, never a reason to move the pick:
       // a custom slug the row lacks is still what the user selected.

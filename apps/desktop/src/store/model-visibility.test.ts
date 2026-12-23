@@ -10,6 +10,7 @@ import {
   isProviderSentinel,
   modelVisibilityKey,
   resolveVisibleKeys,
+  reconcileVisibleKeysAfterCatalogRefresh,
   setProviderVisibility,
   toggleModelVisibility
 } from './model-visibility'
@@ -500,5 +501,43 @@ describe('a -900k row kept visible before it folded into its base', () => {
 
     expect(visible.has(modelVisibilityKey('openai-codex', 'gpt-6-sol'))).toBe(true)
     expect(visible.has(modelVisibilityKey('openai-codex', 'gpt-6-sol-900k'))).toBe(false)
+  })
+})
+
+describe('explicit catalog refresh reconciliation', () => {
+  it('adds newly published models, keeps prior choices, and drops disappeared families', () => {
+    const stored = new Set([
+      modelVisibilityKey('openai', 'gpt-5.4'),
+      modelVisibilityKey('openai', 'gpt-old'),
+      emptyProviderSentinelKey('nous'),
+    ])
+
+    const next = reconcileVisibleKeysAfterCatalogRefresh(
+      stored,
+      [
+        provider('openai', ['gpt-5.4', 'gpt-old']),
+        provider('nous', ['hermes-3']),
+      ],
+      [
+        provider('openai', ['gpt-5.4', 'gpt-new', 'gpt-new-fast']),
+        provider('nous', ['hermes-3', 'hermes-4']),
+      ]
+    )
+
+    expect(next).not.toBeNull()
+    expect(next!.has(modelVisibilityKey('openai', 'gpt-new'))).toBe(true)
+    expect(next!.has(modelVisibilityKey('openai', 'gpt-new-fast'))).toBe(false) // attaches to gpt-new
+    expect(next!.has(modelVisibilityKey('openai', 'gpt-old'))).toBe(false) // gone from the catalog
+    expect(next!.has(modelVisibilityKey('openai', 'gpt-5.4'))).toBe(true) // prior choice kept
+    expect(next!.has(emptyProviderSentinelKey('nous'))).toBe(true) // hide-all sentinel kept
+    expect(next!.has(modelVisibilityKey('nous', 'hermes-4'))).toBe(false) // hidden provider stays hidden
+  })
+
+  it('returns null for an uncurated user instead of inventing a stored set', () => {
+    expect(
+      reconcileVisibleKeysAfterCatalogRefresh(null, [provider('openai', ['gpt-5.4'])], [
+        provider('openai', ['gpt-5.4', 'gpt-new']),
+      ])
+    ).toBeNull()
   })
 })

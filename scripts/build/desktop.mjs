@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, readdirSync } from 'node:fs'
+import { cpSync, existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { bundleElectronMain, isElectronOutput } from '../../apps/desktop/scripts/bundle-electron-main.mjs'
@@ -9,6 +9,26 @@ import { classifyNativeBinary } from '../../apps/desktop/scripts/stage-native-de
 import { copyNativeTree } from '../../apps/desktop/scripts/prepared-native-deps.mjs'
 import { frontendArgs, isMain, productOutput, withProduct, workspaceTool } from './frontend-common.mjs'
 import { recordProduct, buildInputs, rendererCurrent } from './freshness.mjs'
+
+function winCheckoutPath(file) {
+  const resolved = resolve(file)
+  if (process.platform !== 'win32' || !/^[dD]:/.test(resolved)) return resolved
+  const onC = `C:${resolved.slice(2)}`
+  return existsSync(onC) ? onC : resolved
+}
+
+async function bundleElectron({ source, out, stamp, platform }) {
+  if (platform !== 'win32') return bundleElectronMain({ source, out, stamp })
+  // Vite and esbuild in one Windows process leaves esbuild unable to resolve the
+  // main entry; isolate the electron bundle in a fresh process.
+  const bundleScript = join(source, 'apps/desktop/scripts/bundle-electron-main.mjs')
+  execFileSync(process.execPath, [bundleScript, '--source', winCheckoutPath(source), '--out', winCheckoutPath(out), '--stamp', winCheckoutPath(stamp)], {
+    stdio: 'inherit',
+    cwd: join(source, 'apps/desktop'),
+  })
+  const metadata = JSON.parse(readFileSync(stamp, 'utf8'))
+  return { stampClock: metadata.builtAt ?? null }
+}
 
 function validateNativeTree(nativeDeps, platform) {
   const pty = join(nativeDeps, 'node-pty')
@@ -43,6 +63,11 @@ const isReusedRendererEntry = name => !notReusedDirs.has(name) && !isElectronOut
 /** Pure desktop compilation. out is the dist directory, not the source app. */
 export async function buildDesktop({ source, out, icons, stamp, nativeDeps, typecheck = false, platform = process.platform }) {
   if (!icons || !stamp || !nativeDeps) throw new Error('icons, stamp and nativeDeps are required prepared inputs')
+  source = winCheckoutPath(resolve(source))
+  icons = winCheckoutPath(resolve(icons))
+  stamp = winCheckoutPath(resolve(stamp))
+  nativeDeps = winCheckoutPath(resolve(nativeDeps))
+  out = winCheckoutPath(resolve(out))
   const app = 'apps/desktop'
   ;({ source, out } = productOutput(source, out, [
     // Source children can be symlinks outside the checkout. Protect their
@@ -66,7 +91,17 @@ export async function buildDesktop({ source, out, icons, stamp, nativeDeps, type
     // stamp says by now: electron-builder copies that live file into the bundle
     // after the receipt is written, and productCurrent must be able to tell that
     // the two disagree (#123308).
-    const { stampClock } = await bundleElectronMain({ source, out: product, stamp })
+    // Windows esbuild cannot emit into withProduct's scratch tree (deeper than
+    // apps/desktop/dist): traverse up from there hits "Access is denied" before
+    // entry.ts resolves. Bundle into the real dist, then fold artifacts back.
+    const electronOut = platform === 'win32' ? out : product
+    const { stampClock } = await bundleElectron({ source, out: electronOut, stamp, platform })
+    if (electronOut !== product) {
+      for (const name of readdirSync(electronOut)) {
+        if (!isElectronOutput(name)) continue
+        cpSync(join(electronOut, name), join(product, name), { force: true })
+      }
+    }
     copyNativeTree({ nativeDeps, out: join(product, 'node_modules') })
     const result = checkDistBuilt(product)
     if (!result.ok) throw new Error(result.error)

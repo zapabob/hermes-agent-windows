@@ -150,6 +150,73 @@ export function setVisibleModels(keys: Set<string>, providers: readonly ModelOpt
   persistKnownModels(new Set([...($knownModels.get() ?? []), ...allFamilyKeys(providers)]))
 }
 
+/** Reconcile a persisted visibility set with a catalog that arrived after an explicit refresh.
+
+    New family keys that were not in the previous payload become visible (the user could not have
+    hidden a model that did not exist yet), keys for families that disappeared are dropped, and a
+    provider's hide-all sentinel keeps hiding its new models. Returns ``null`` when the user has no
+    stored set, so a refresh never silently turns a default view into an explicit one.
+    */
+export function reconcileVisibleKeysAfterCatalogRefresh(
+  stored: Set<string> | null,
+  previousProviders: readonly ModelOptionProvider[],
+  nextProviders: readonly ModelOptionProvider[]
+): Set<string> | null {
+  if (!stored) {
+    return null
+  }
+
+  const nextByProvider = new Map<string, Set<string>>()
+  const previousByProvider = new Map<string, Set<string>>()
+
+  for (const p of nextProviders) {
+    nextByProvider.set(p.slug, new Set(collapseModelFamilies(p).map(family => family.id)))
+  }
+
+  for (const p of previousProviders) {
+    previousByProvider.set(p.slug, new Set(collapseModelFamilies(p).map(family => family.id)))
+  }
+
+  const next = new Set(stored)
+
+  for (const [slug, ids] of nextByProvider) {
+    if (stored.has(emptyProviderSentinelKey(slug))) {
+      continue
+    }
+
+    const previousIds = previousByProvider.get(slug) ?? new Set<string>()
+
+    for (const id of ids) {
+      if (!previousIds.has(id)) {
+        next.add(modelVisibilityKey(slug, id))
+      }
+    }
+  }
+
+  // Drop families that are gone from the catalog; sentinels are bookkeeping, not model keys.
+  for (const key of [...next]) {
+    if (isProviderSentinel(key)) {
+      continue
+    }
+
+    const separator = key.indexOf('::')
+
+    if (separator < 0) {
+      continue
+    }
+
+    const slug = key.slice(0, separator)
+    const id = key.slice(separator + 2)
+    const ids = nextByProvider.get(slug)
+
+    if (!ids || !ids.has(id)) {
+      next.delete(key)
+    }
+  }
+
+  return next
+}
+
 function persistKnownModels(known: Set<string>): void {
   $knownModels.set(known)
   persistString(KNOWN_STORAGE_KEY, JSON.stringify([...known]))

@@ -9,6 +9,18 @@ import { environmentDefaultsBanner } from './bundle-env.mjs'
 
 const repoRoot = resolve(import.meta.dirname, '../../..')
 
+// esbuild on Windows blocks parent traversal when the checkout is opened via
+// the D: mirror of the same tree; prefer the C: path when it exists.
+function esbuildPath(file) {
+  const resolved = resolve(file)
+  if (process.platform !== 'win32') return resolved
+  if (/^[dD]:/.test(resolved)) {
+    const onC = `C:${resolved.slice(2)}`
+    if (existsSync(onC)) return onC
+  }
+  return resolved
+}
+
 // Evaluate the one identity module in a fresh process. Its CJS cache and the
 // caller's environment must not carry a previous variant into this artifact.
 function productIdentity(source, stamp) {
@@ -48,8 +60,8 @@ export function isElectronOutput(name) {
 
 /** Bundle main/preload using only the prepared workspace's compiler. */
 export async function bundleElectronMain({ source, out, stamp, dev = false }) {
-  source = resolve(source)
-  out = resolve(out)
+  source = esbuildPath(source)
+  out = esbuildPath(out)
   const { build } = await import(pathToFileURL(workspaceTool(source, 'apps/desktop', 'esbuild')).href)
   // Defaults must run once before bundled modules resolve paths or onboarding flags.
   // Dev bundles leave the environment alone so source-tree resolution keeps working.
@@ -83,8 +95,9 @@ export async function bundleElectronMain({ source, out, stamp, dev = false }) {
     return `@font-face { font-family: "${family}"; font-weight: 100 900; src: url(data:font/ttf;base64,${data}); }`
   }).join('\n')
   define.__HERMES_CALLBACK_FONTS__ = JSON.stringify(callbackFonts)
+  const desktopRoot = esbuildPath(join(source, 'apps/desktop'))
   const common = {
-    absWorkingDir: join(source, 'apps/desktop'),
+    absWorkingDir: desktopRoot,
     bundle: true,
     platform: 'node',
     target: 'node20',
@@ -103,7 +116,7 @@ export async function bundleElectronMain({ source, out, stamp, dev = false }) {
     // Code-splitting keeps entry.ts tiny and defers non-boot subsystems until invoked.
     // Chunks stay at dist/ depth (same as electron-main.mjs) so import.meta.url-relative
     // lookups (../product-identity.cjs, ../dist/native/*) resolve identically.
-    entryPoints: { 'electron-main': join(source, 'apps/desktop/electron/entry.ts') },
+    entryPoints: { 'electron-main': join(desktopRoot, 'electron/entry.ts') },
     format: 'esm',
     splitting: true,
     outdir: out,
@@ -113,7 +126,7 @@ export async function bundleElectronMain({ source, out, stamp, dev = false }) {
   })
   await build({
     ...common,
-    entryPoints: [join(source, 'apps/desktop/electron/preload.ts')],
+    entryPoints: [join(desktopRoot, 'electron/preload.ts')],
     format: 'cjs',
     outfile: join(out, electronOutputs.preload),
   })
@@ -121,7 +134,7 @@ export async function bundleElectronMain({ source, out, stamp, dev = false }) {
   // preview webview via will-attach-webview.
   await build({
     ...common,
-    entryPoints: [join(source, 'apps/desktop/electron/preview-guest-preload-entry.ts')],
+    entryPoints: [join(desktopRoot, 'electron/preview-guest-preload-entry.ts')],
     format: 'cjs',
     outfile: join(out, electronOutputs.previewGuestPreload),
   })

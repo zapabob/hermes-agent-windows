@@ -1,4 +1,10 @@
-import type { ModelOptionProvider, ModelPricing, PlanUsage, PlanUsageGauge } from '@hermes/shared'
+import type {
+  ModelOptionProvider,
+  ModelOptionsResult,
+  ModelPricing,
+  PlanUsage,
+  PlanUsageGauge
+} from '@hermes/shared'
 import {
   formatUsageMultiplier,
   gaugeTitle,
@@ -15,10 +21,11 @@ import {
 } from '@hermes/shared'
 import { fuzzyRank, modelSearchText } from '@hermes/shared'
 import { useStore } from '@nanostores/react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactElement, useMemo, useRef, useState } from 'react'
 
 import { ExpiredProviderLabel, splitExpiredProviders } from '@/components/expired-provider'
+import { Codicon } from '@/components/ui/codicon'
 import { useI18n } from '@/i18n'
 import {
   catalogProviderMatches,
@@ -43,6 +50,11 @@ import {
   useLocalRuntimeJobs
 } from '@/store/local-runtime-jobs'
 import { $showModelPricing } from '@/store/model-pricing'
+import {
+  $visibleModels,
+  reconcileVisibleKeysAfterCatalogRefresh,
+  setVisibleModels
+} from '@/store/model-visibility'
 import type { LocalModelLoadProgress, LocalRuntimeJob } from '@/types/hermes'
 
 import type { HermesGateway } from '../hermes'
@@ -197,6 +209,47 @@ export function ModelPickerDialog({
 
   const loading = modelOptions.isPending && !modelOptions.data
 
+  // "Refresh models" sends refresh:true so the backend re-pulls every provider's
+  // live list and refreshes models.dev, then folds new families into the user's
+  // persisted visibility set instead of leaving them hidden by the old snapshot.
+  const queryClient = useQueryClient()
+  const [refreshingModels, setRefreshingModels] = useState(false)
+
+  const refreshModels = async () => {
+    if (refreshingModels) {
+      return
+    }
+
+    setRefreshingModels(true)
+
+    try {
+      const queryKey = modelOptionsQueryKey(profile, sessionId, ownerConnectionId)
+      const previous = queryClient.getQueryData<ModelOptionsResult>(queryKey)
+
+      const next = await requestModelOptions({
+        gateway: gw,
+        profile,
+        refresh: true,
+        request,
+        sessionId
+      })
+
+      const reconciled = reconcileVisibleKeysAfterCatalogRefresh(
+        previous ? $visibleModels.get() : null,
+        previous?.providers ?? [],
+        next.providers ?? []
+      )
+
+      if (reconciled) {
+        setVisibleModels(reconciled, next.providers ?? [])
+      }
+
+      queryClient.setQueryData<ModelOptionsResult>(queryKey, next)
+    } finally {
+      setRefreshingModels(false)
+    }
+  }
+
   const [highlight, setHighlight] = useCurrentRowHighlight(open, providers, {
     model: optionsModel || currentModel,
     provider: optionsProvider || currentProvider
@@ -289,7 +342,17 @@ export function ModelPickerDialog({
         </Command>
 
         <DialogFooter className="flex-row items-center justify-end gap-2 bg-card p-3">
-          <Button className="mr-auto" onClick={enterSlug} variant="ghost">
+          <Button
+            className="mr-auto"
+            disabled={refreshingModels}
+            onClick={() => void refreshModels()}
+            title={t.shell.modelMenu.refreshModels}
+            variant="ghost"
+          >
+            <Codicon name="sync" size="0.75rem" spinning={refreshingModels} />
+            <span className="hidden sm:inline">{t.shell.modelMenu.refreshModels}</span>
+          </Button>
+          <Button onClick={enterSlug} variant="ghost">
             {copy.addCustomModelAction}
           </Button>
           <Button onClick={() => openProviderSetup()} variant="ghost">
