@@ -671,7 +671,7 @@ def test_clamscan_uses_managed_database_and_bounded_process(tmp_path: Path) -> N
             output_truncated=False,
         )
     )
-    with patch("hermes_cli.security.engines.shutil.which", side_effect=lambda name: commands.get(name)), patch(
+    with patch("hermes_cli.security.engines.scanner_command", side_effect=lambda name: commands.get(name)), patch(
         "hermes_cli.security.engines.run_bounded", bounded_run
     ):
         findings = ClamAVEngine(database_dir=database).scan(target, hashlib.sha256(target.read_bytes()).hexdigest())

@@ -1,8 +1,9 @@
 import { useStore } from '@nanostores/react'
 import type * as React from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { $apiRequestScope } from '@/api/client'
+import { updateSecurityTools } from '@/api/security'
 import { PAGE_INSET_X } from '@/app/layout-constants'
 import { PageHeader } from '@/app/redesign/page-header'
 import { PageSectionHeader } from '@/app/redesign/page-section'
@@ -156,9 +157,14 @@ function useSecurityCenter() {
   const profile = getApiRequestProfile()
   const connection = getApiRequestConnection()
   const activation = gatewayActivationEpoch()
-  const current = useCallback(() => mounted.current && profile === getApiRequestProfile() &&
-    connection === getApiRequestConnection() && activation === gatewayActivationEpoch(),
-    [activation, connection, profile])
+  const current = useCallback(
+    () =>
+      mounted.current &&
+      profile === getApiRequestProfile() &&
+      connection === getApiRequestConnection() &&
+      activation === gatewayActivationEpoch(),
+    [activation, connection, profile]
+  )
   const [busy, setBusy] = useState<null | string>(null)
   const [error, setError] = useState<null | string>(null)
   const [customPath, setCustomPath] = useState('')
@@ -167,44 +173,69 @@ function useSecurityCenter() {
   const activeRoute = useStore($activeGatewayRoute)
   const activeGateway = useStore($gateway)
 
-  const refresh = useCallback(async (offset = page.current) => {
-    if (!current()) return
-    const request = ++generation.current
-    const valid = () => current() && request === generation.current
-    page.current = offset
-    setLoading(true)
-    setError(null)
-    setDetail(null)
-    setMore(false)
-    setItems(null)
-    try {
-      const [summary, listing] = await Promise.allSettled([getSecurityStatus(), listQuarantineItems(offset)])
-      if (!valid()) return
-      if (summary.status === 'fulfilled') setStatus(summary.value)
-      if (listing.status === 'rejected') throw listing.reason
-      if (offset && listing.value.items.length === 0) {
-        // A concurrent removal can invalidate even the preceding page.
-        page.current = 0
-        const first = await listQuarantineItems(0)
-        if (!valid()) return
-        setItems(first.items)
-        setMore(Boolean(first.has_more))
-      } else {
-        setItems(listing.value.items)
-        setMore(Boolean(listing.value.has_more))
+  const refresh = useCallback(
+    async (offset = page.current) => {
+      if (!current()) {
+        return
       }
-      if (summary.status === 'rejected') throw summary.reason
-    } catch (err) {
-      if (!valid()) return
-      setError(err instanceof Error ? err.message : String(err))
-      notifyError(err, s.failedLoad)
-    } finally {
-      if (valid()) setLoading(false)
+      const request = ++generation.current
+      const valid = () => current() && request === generation.current
+      page.current = offset
+      setLoading(true)
+      setError(null)
+      setDetail(null)
+      setMore(false)
+      setItems(null)
+      try {
+        const [summary, listing] = await Promise.allSettled([getSecurityStatus(), listQuarantineItems(offset)])
+        if (!valid()) {
+          return
+        }
+        if (summary.status === 'fulfilled') {
+          setStatus(summary.value)
+        }
+        if (listing.status === 'rejected') {
+          throw listing.reason
+        }
+        if (offset && listing.value.items.length === 0) {
+          // A concurrent removal can invalidate even the preceding page.
+          page.current = 0
+          const first = await listQuarantineItems(0)
+          if (!valid()) {
+            return
+          }
+          setItems(first.items)
+          setMore(Boolean(first.has_more))
+        } else {
+          setItems(listing.value.items)
+          setMore(Boolean(listing.value.has_more))
+        }
+        if (summary.status === 'rejected') {
+          throw summary.reason
+        }
+      } catch (err) {
+        if (!valid()) {
+          return
+        }
+        setError(err instanceof Error ? err.message : String(err))
+        notifyError(err, s.failedLoad)
+      } finally {
+        if (valid()) {
+          setLoading(false)
+        }
+      }
+    },
+    [current, s.failedLoad]
+  )
+
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
     }
-  }, [current, s.failedLoad])
+  }, [])
 
   useEffect(() => {
-    mounted.current = true
     setPosture(null)
     setScanResults([])
     setStatus(null)
@@ -212,7 +243,6 @@ function useSecurityCenter() {
     setBusy(null)
     setError(null)
     void refresh(0)
-    return () => { mounted.current = false; generation.current++ }
   }, [refresh, activeRoute, activeGateway])
 
   useEffect(() => {
@@ -229,7 +259,9 @@ function useSecurityCenter() {
 
   const run = useCallback(
     async (name: string, operation: () => Promise<unknown>) => {
-      if (!current() || locked.current) return
+      if (!current() || locked.current) {
+        return
+      }
       locked.current = true
       generation.current++
       setLoading(false)
@@ -239,16 +271,23 @@ function useSecurityCenter() {
       try {
         await operation()
         // Retry is GET only: never replay a confirmed destructive operation.
-        if (current()) await refresh()
+        if (current()) {
+          await refresh()
+        }
       } catch (err) {
-        if (!current()) return
+        if (!current()) {
+          return
+        }
         setError(err instanceof Error ? err.message : String(err))
         notifyError(err, s.actionFailed)
       } finally {
         locked.current = false
-        if (current()) setBusy(null)
+        if (current()) {
+          setBusy(null)
+        }
       }
-    }, [current, refresh, s.actionFailed]
+    },
+    [current, refresh, s.actionFailed]
   )
 
   const scan = useCallback(
@@ -324,6 +363,23 @@ function useSecurityCenter() {
     })
   }, [current, run, s])
 
+  const updateTools = useCallback(async () => {
+    if (!(await confirmForCurrentProfile({ title: s.confirmTools, confirmLabel: s.updateTools }))) {
+      return
+    }
+    await run('tools', async () => {
+      const result = await updateSecurityTools()
+      if (current()) {
+        notify({
+          id: 'security-tools',
+          kind: 'success',
+          title: s.updateTools,
+          message: `ClamAV ${result.clamav} · YARA ${result.yara}`
+        })
+      }
+    })
+  }, [current, run, s])
+
   const toggleWatch = useCallback(async () => {
     if (!status) {
       return
@@ -337,17 +393,25 @@ function useSecurityCenter() {
   }, [run, status, s.watcher, t.common.off, t.common.on])
 
   const inspect = async (id: string) => {
-    if (!current() || locked.current || loading) return
+    if (!current() || locked.current || loading) {
+      return
+    }
     const request = ++generation.current
     const valid = () => current() && request === generation.current
     setDetail(null)
     setError(null)
-    if (detail?.id === id) return
+    if (detail?.id === id) {
+      return
+    }
     try {
       const value = await inspectQuarantineItem(id)
-      if (valid() && value.id === id) setDetail(value)
+      if (valid() && value.id === id) {
+        setDetail(value)
+      }
     } catch (err) {
-      if (valid()) setError(err instanceof Error ? err.message : String(err))
+      if (valid()) {
+        setError(err instanceof Error ? err.message : String(err))
+      }
     }
   }
 
@@ -364,7 +428,10 @@ function useSecurityCenter() {
 
   const remove = useCallback(
     async (item: QuarantineItem) => {
-      if (!current() || !(await confirmForCurrentProfile({ title: s.confirmDelete, confirmLabel: s.delete, destructive: true }))) {
+      if (
+        !current() ||
+        !(await confirmForCurrentProfile({ title: s.confirmDelete, confirmLabel: s.delete, destructive: true }))
+      ) {
         return
       }
 
@@ -404,6 +471,7 @@ function useSecurityCenter() {
     status,
     toggleWatch,
     updateDefinitions,
+    updateTools,
     updates
   }
 }
@@ -412,14 +480,15 @@ export function SecurityView(props: SecurityViewProps) {
   const scope = useStore($apiRequestScope)
   useStore($activeGatewayRoute)
   useStore($gateway)
-  return <ScopedSecurityView key={JSON.stringify([scope.profile, scope.connectionId, gatewayActivationEpoch()])} {...props} />
+  return (
+    <ScopedSecurityView
+      key={JSON.stringify([scope.profile, scope.connectionId, gatewayActivationEpoch()])}
+      {...props}
+    />
+  )
 }
 
-function ScopedSecurityView({
-  setStatusbarItemGroup: _setStatusbarItemGroup,
-  className,
-  ...props
-}: SecurityViewProps) {
+function ScopedSecurityView({ setStatusbarItemGroup: _setStatusbarItemGroup, className, ...props }: SecurityViewProps) {
   const { t } = useI18n()
   const s = t.security
   const portal = usePortalShell()
@@ -692,62 +761,67 @@ function ScopedSecurityView({
                     </thead>
                     <tbody>
                       {center.items.map(item => (
-                          <tr className="border-t border-(--ui-stroke-secondary)" key={item.id}>
-                            <td className="py-2 pr-4 whitespace-nowrap">{formatTime(item.created_at)}</td>
-                            <td
-                              className="max-w-xl truncate py-2 pr-4 font-mono text-[11px]"
-                              title={item.original_path}
-                            >
-                              {item.original_path}
-                              {center.detail?.id === item.id && (
-                                <div className="mt-2 whitespace-normal break-all" role="status">
-                                  <div>SHA-256: <code>{center.detail.sha256}</code></div>
-                                  <div>{s.evidence}: {formatEvidence(JSON.stringify(center.detail.findings))}</div>
-                                  {!center.detail.blob_present && <div>{s.encryptedQuarantine}: {s.unavailable}</div>}
+                        <tr className="border-t border-(--ui-stroke-secondary)" key={item.id}>
+                          <td className="py-2 pr-4 whitespace-nowrap">{formatTime(item.created_at)}</td>
+                          <td className="max-w-xl truncate py-2 pr-4 font-mono text-[11px]" title={item.original_path}>
+                            {item.original_path}
+                            {center.detail?.id === item.id && (
+                              <div className="mt-2 whitespace-normal break-all" role="status">
+                                <div>
+                                  SHA-256: <code>{center.detail.sha256}</code>
                                 </div>
-                              )}
-                            </td>
-                            <td className={cn('py-2 pr-4 font-mono text-[11px]', toneForVerdict(item.verdict))}>
-                              {item.verdict}
-                            </td>
-                            <td
-                              className="max-w-xl truncate py-2 pr-4 font-mono text-[11px]"
-                              title={formatEvidence(item.findings_json)}
-                            >
-                              {formatEvidence(item.findings_json)}
-                            </td>
-                            <td className="py-2 pr-4 whitespace-nowrap">{formatBytes(item.size)}</td>
-                            <td className="py-2">
-                              <div className="flex gap-3">
-                                <Button
-                                  disabled={busy !== null}
-                                  aria-expanded={center.detail?.id === item.id}
-                                  onClick={() => void center.inspect(item.id)}
-                                  size="inline"
-                                  variant="text"
-                                >
-                                  {t.notifications.details}
-                                </Button>
-                                <Button
-                                  disabled={busy !== null}
-                                  onClick={() => void restore(item)}
-                                  size="inline"
-                                  variant="text"
-                                >
-                                  {s.restore}
-                                </Button>
-                                <Button
-                                  disabled={busy !== null}
-                                  onClick={() => void remove(item)}
-                                  size="inline"
-                                  variant="text"
-                                >
-                                  {s.delete}
-                                </Button>
+                                <div>
+                                  {s.evidence}: {formatEvidence(JSON.stringify(center.detail.findings))}
+                                </div>
+                                {!center.detail.blob_present && (
+                                  <div>
+                                    {s.encryptedQuarantine}: {s.unavailable}
+                                  </div>
+                                )}
                               </div>
-                            </td>
-                          </tr>
-                        ))}
+                            )}
+                          </td>
+                          <td className={cn('py-2 pr-4 font-mono text-[11px]', toneForVerdict(item.verdict))}>
+                            {item.verdict}
+                          </td>
+                          <td
+                            className="max-w-xl truncate py-2 pr-4 font-mono text-[11px]"
+                            title={formatEvidence(item.findings_json)}
+                          >
+                            {formatEvidence(item.findings_json)}
+                          </td>
+                          <td className="py-2 pr-4 whitespace-nowrap">{formatBytes(item.size)}</td>
+                          <td className="py-2">
+                            <div className="flex gap-3">
+                              <Button
+                                aria-expanded={center.detail?.id === item.id}
+                                disabled={busy !== null}
+                                onClick={() => void center.inspect(item.id)}
+                                size="inline"
+                                variant="text"
+                              >
+                                {t.notifications.details}
+                              </Button>
+                              <Button
+                                disabled={busy !== null}
+                                onClick={() => void restore(item)}
+                                size="inline"
+                                variant="text"
+                              >
+                                {s.restore}
+                              </Button>
+                              <Button
+                                disabled={busy !== null}
+                                onClick={() => void remove(item)}
+                                size="inline"
+                                variant="text"
+                              >
+                                {s.delete}
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
@@ -769,8 +843,18 @@ interface SecurityOverviewProps {
 function SecurityOverview({ center, heading, status }: SecurityOverviewProps) {
   const { t } = useI18n()
   const s = t.security
-  const { busy, customPath, engines, protectionReady, scan, setCustomPath, toggleWatch, updateDefinitions, updates } =
-    center
+  const {
+    busy,
+    customPath,
+    engines,
+    protectionReady,
+    scan,
+    setCustomPath,
+    toggleWatch,
+    updateDefinitions,
+    updateTools,
+    updates
+  } = center
 
   return (
     <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-x-6 gap-y-6 border-b border-(--ui-stroke-secondary) py-6">
@@ -883,6 +967,10 @@ function SecurityOverview({ center, heading, status }: SecurityOverviewProps) {
           <Button disabled={busy !== null} onClick={() => void updateDefinitions()} variant="outline">
             <Codicon name="cloud-download" />
             {s.updateDefinitions}
+          </Button>
+          <Button disabled={busy !== null} onClick={() => void updateTools()} variant="outline">
+            <Codicon name="cloud-download" />
+            {s.updateTools}
           </Button>
         </div>
       </section>

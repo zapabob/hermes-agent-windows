@@ -7,7 +7,7 @@ import logging
 import mmap
 import os
 import re
-import shutil
+from .windows_tools import scanner_command
 import subprocess
 import stat
 from pathlib import Path
@@ -79,7 +79,7 @@ class ClamAVEngine:
         database_revision: str = "empty",
     ) -> None:
         self.timeout = max(1, min(int(timeout), MAX_CLAMAV_TIMEOUT_SECONDS))
-        self.clamscan_command = shutil.which("clamscan")
+        self.clamscan_command = scanner_command("clamscan")
         # Use clamscan so the explicit managed database identity is the database scanned.
         self.command = self.clamscan_command
         self.database_revision = str(database_revision)[:128]

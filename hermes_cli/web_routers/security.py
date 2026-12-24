@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import subprocess
 from pathlib import Path
 from typing import Any, Callable, Literal, Optional
 
@@ -115,6 +116,23 @@ async def security_scan(body: SecurityScanRequest, profile: Optional[str] = None
         return await asyncio.to_thread(_run)
     except (FileNotFoundError, PermissionError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/api/security/tools/update")
+async def security_tools_update(body: SecurityMutationRequest, profile: Optional[str] = None):
+    if not body.confirmed:
+        raise HTTPException(status_code=409, detail="confirmed=true is required")
+
+    def install():
+        from hermes_cli.security.windows_tools import update_tools
+
+        with _config_profile_scope(profile):
+            return update_tools()
+
+    try:
+        return await asyncio.to_thread(install)
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        raise HTTPException(status_code=503, detail=f"Scanner update failed: {exc}") from exc
 
 
 @router.post("/api/security/update")

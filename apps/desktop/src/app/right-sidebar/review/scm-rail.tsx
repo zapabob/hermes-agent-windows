@@ -310,6 +310,47 @@ function groupRemoteBranches<T extends { name: string }>(remoteBranches: T[]) {
   return remoteGroups
 }
 
+function BranchTree<T extends { name: string }>({
+  branches,
+  depth = 0,
+  renderRow
+}: {
+  branches: T[]
+  depth?: number
+  renderRow: (branch: T) => ReactNode
+}) {
+  const leaves: T[] = []
+  const folders = new Map<string, T[]>()
+
+  for (const branch of branches) {
+    const parts = branch.name.split('/')
+
+    if (parts.length <= depth + 1) {
+      leaves.push(branch)
+      continue
+    }
+    const folder = parts[depth]
+    const group = folders.get(folder) ?? []
+
+    group.push(branch)
+    folders.set(folder, group)
+  }
+
+  return (
+    <>
+      {leaves.map(renderRow)}
+      {Array.from(folders, ([folder, group]) => (
+        <details className="ml-2 border-l border-(--ui-stroke-secondary) pl-1" key={folder} open>
+          <summary className="cursor-pointer truncate py-1 text-xs text-(--ui-text-secondary)">
+            {folder}/ <span className="text-(--ui-text-tertiary)">{group.length}</span>
+          </summary>
+          <BranchTree branches={group} depth={depth + 1} renderRow={renderRow} />
+        </details>
+      ))}
+    </>
+  )
+}
+
 export function ReviewScmRail() {
   const { t } = useI18n()
   const c = t.statusStack.coding
@@ -446,71 +487,78 @@ export function ReviewScmRail() {
           ) : (
             <>
               <BranchGroupHeader count={localBranches.length} label={c.local ?? 'Local'} />
-              {localBranches.map(branch => (
-                <ScmRow
-                  actions={
-                    canMutate ? (
-                      <>
-                        {!branch.checkedOut && (
+              <BranchTree
+                branches={localBranches}
+                renderRow={branch => (
+                  <ScmRow
+                    actions={
+                      canMutate ? (
+                        <>
+                          {!branch.checkedOut && (
+                            <ScmActionButton
+                              busy={busy != null}
+                              icon="check"
+                              label={c.checkoutBranch ?? 'Switch to branch'}
+                              onClick={() =>
+                                void scmBranchSwitch(branch.name).catch(err =>
+                                  notifyError(err, c.checkoutBranch ?? 'Switch to branch')
+                                )
+                              }
+                            />
+                          )}
                           <ScmActionButton
                             busy={busy != null}
-                            icon="check"
-                            label={c.checkoutBranch ?? 'Switch to branch'}
+                            icon="edit"
+                            label={c.renameBranch}
                             onClick={() =>
-                              void scmBranchSwitch(branch.name).catch(err =>
-                                notifyError(err, c.checkoutBranch ?? 'Switch to branch')
-                              )
+                              setBranchDialog({ initialName: branch.name, mode: 'rename', sourceName: branch.name })
                             }
                           />
-                        )}
-                        <ScmActionButton
-                          busy={busy != null}
-                          icon="edit"
-                          label={c.renameBranch}
-                          onClick={() =>
-                            setBranchDialog({ initialName: branch.name, mode: 'rename', sourceName: branch.name })
-                          }
-                        />
-                        <ScmActionButton
-                          busy={busy != null}
-                          icon="trash"
-                          label={c.deleteBranch}
-                          onClick={() => setDeleteTarget({ kind: 'branch', name: branch.name })}
-                        />
-                      </>
-                    ) : undefined
-                  }
-                  key={branch.name}
-                  meta={
-                    branch.checkedOut ? (
-                      <span className={META_PILL} title={c.checkedOut}>
-                        {c.checkedOut}
-                      </span>
-                    ) : undefined
-                  }
-                  name={branch.name}
-                />
-              ))}
+                          <ScmActionButton
+                            busy={busy != null}
+                            icon="trash"
+                            label={c.deleteBranch}
+                            onClick={() => setDeleteTarget({ kind: 'branch', name: branch.name })}
+                          />
+                        </>
+                      ) : undefined
+                    }
+                    key={branch.name}
+                    meta={
+                      branch.checkedOut ? (
+                        <span className={META_PILL} title={c.checkedOut}>
+                          {c.checkedOut}
+                        </span>
+                      ) : undefined
+                    }
+                    name={branch.name}
+                  />
+                )}
+              />
               {sortedRemotes.map(remote => {
                 const group = remoteGroups.get(remote)!
 
                 return (
-                  <>
-                    <BranchGroupHeader count={group.length} key={remote} label={remote} />
-                    {group.map(branch => (
-                      <ScmRow
-                        key={branch.name}
-                        meta={
-                          branch.checkedOut ? (
-                            <span className={META_PILL} title={c.checkedOut}>
-                              {c.checkedOut}
-                            </span>
-                          ) : undefined
-                        }
-                        name={branch.name}
-                      />
-                    ))}
-                  </>
+                  <div key={remote}>
+                    <BranchGroupHeader count={group.length} label={remote} />
+                    <BranchTree
+                      branches={group}
+                      depth={1}
+                      renderRow={branch => (
+                        <ScmRow
+                          key={branch.name}
+                          meta={
+                            branch.checkedOut ? (
+                              <span className={META_PILL} title={c.checkedOut}>
+                                {c.checkedOut}
+                              </span>
+                            ) : undefined
+                          }
+                          name={branch.name}
+                        />
+                      )}
+                    />
+                  </div>
                 )
               })}
             </>

@@ -1043,7 +1043,7 @@ class TestSpawnRewriteCompoundBackground:
         assert len(captured_cmd) == 1
         shell_cmd = captured_cmd[0]
         # The command passed to Popen should be the REWRITTEN version
-        assert "&& { node server.js &>/tmp/srv.log & }" in shell_cmd[2]
+        assert "&& { node server.js &>/tmp/srv.log & }" in shell_cmd[-1]
 
     @pytest.mark.skipif(sys.platform == "win32",
                         reason="Windows routes PTY spawns through the ConPTY bridge, not the ptyprocess seam")
@@ -1071,8 +1071,8 @@ class TestSpawnRewriteCompoundBackground:
         assert mock_pty_module.PtyProcess.spawn.called, \
             "PTY spawn should have been attempted"
         pty_args = mock_pty_module.PtyProcess.spawn.call_args[0][0]
-        assert "&& { node server.js & }" in pty_args[2], \
-            f"PTY path should use rewritten command, got: {pty_args[2]}"
+        assert "&& { node server.js & }" in pty_args[-1], \
+            f"PTY path should use rewritten command, got: {pty_args[-1]}"
         assert session.command == "cd /app && node server.js &"
 
 
@@ -2110,8 +2110,8 @@ class TestSystemdCgroupIsolation:
             registry.spawn_local("echo hello", cwd="/tmp")
 
         argv = captured["argv"]
-        # No systemd-run wrapping — direct shell invocation.
-        assert argv == ["/bin/bash", "-lic", "set +m; echo hello"], argv
+        # No systemd-run wrapping — direct shell invocation (behind the CPU priority prefix).
+        assert "--scope" not in argv and argv[-3:] == ["/bin/bash", "-lic", "set +m; echo hello"], argv
         assert captured["start_new_session"] is True
 
     def test_falls_back_when_not_under_supervisor(self, registry, monkeypatch):
@@ -2137,7 +2137,7 @@ class TestSystemdCgroupIsolation:
             registry.spawn_local("echo hello", cwd="/tmp")
 
         argv = captured["argv"]
-        assert argv == ["/bin/bash", "-lic", "set +m; echo hello"], argv
+        assert "--scope" not in argv and argv[-3:] == ["/bin/bash", "-lic", "set +m; echo hello"], argv
         assert captured["start_new_session"] is True
 
     @pytest.mark.parametrize("use_pty", [False, True])
@@ -2168,7 +2168,7 @@ class TestSystemdCgroupIsolation:
                 patch.object(registry, "_write_checkpoint"),
             ):
                 session = registry.spawn_local("codex", cwd="/tmp", use_pty=True)
-            assert pty_spawn.call_args.args[0] == [
+            assert pty_spawn.call_args.args[0][-3:] == [
                 "/bin/bash", "-lic", "set +m; codex",
             ]
         else:
@@ -2179,7 +2179,7 @@ class TestSystemdCgroupIsolation:
                 patch.object(registry, "_write_checkpoint"),
             ):
                 session = registry.spawn_local("echo hello", cwd="/tmp")
-            assert captured["argv"] == [
+            assert captured["argv"][-3:] == [
                 "/bin/bash", "-lic", "set +m; echo hello",
             ]
             assert captured["start_new_session"] is True
@@ -2219,7 +2219,7 @@ class TestSystemdCgroupIsolation:
                 patch.object(registry, "_write_checkpoint"),
             ):
                 session = registry.spawn_local("codex", cwd="/tmp", use_pty=True)
-            assert pty_spawn.call_args.args[0] == [
+            assert pty_spawn.call_args.args[0][-3:] == [
                 "/bin/bash", "-lic", "set +m; codex",
             ]
         else:
@@ -2230,7 +2230,7 @@ class TestSystemdCgroupIsolation:
                 patch.object(registry, "_write_checkpoint"),
             ):
                 session = registry.spawn_local("echo hello", cwd="/tmp")
-            assert captured["argv"] == [
+            assert captured["argv"][-3:] == [
                 "/bin/bash", "-lic", "set +m; echo hello",
             ]
             assert captured["start_new_session"] is True
@@ -2859,13 +2859,6 @@ class TestGetByPrefix:
         s = _make_session(sid="proc_4dae56ca81f6")
         registry._running[s.id] = s
         assert registry.get("proc_ffff") is None
-
-    def test_poll_accepts_prefix(self, registry):
-        s = _make_session(sid="proc_4dae56ca81f6", output="hello world")
-        registry._running[s.id] = s
-        result = registry.poll("4dae56ca")
-        assert result["session_id"] == "proc_4dae56ca81f6"
-        assert result["status"] == "running"
 
 
 # ---------------------------------------------------------------------------

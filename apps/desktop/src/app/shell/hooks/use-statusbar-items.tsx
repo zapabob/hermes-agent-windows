@@ -9,6 +9,7 @@ import { ConnectionSwitcher } from '@/app/chat/sidebar/connection-switcher'
 import { ProfileSwitcher } from '@/app/chat/sidebar/profile-dropdown-switcher'
 import type { CommandCenterSection } from '@/app/command-center'
 import { toggleTerminalPane } from '@/app/right-sidebar/terminal/reveal-focus'
+import { openSidebarGit } from '@/app/session/hooks/use-session-actions/open-sidebar-git'
 import { useApprovalModeStatusbarItem } from '@/app/shell/approval-mode-menu'
 import { useFocusedApprovalOwner } from '@/app/shell/approval-owner'
 import { ContextMeterDetail, ContextUsagePanel } from '@/app/shell/context-usage-panel'
@@ -27,18 +28,7 @@ import type { DesktopUpdateStatus } from '@/global'
 import { type Translations, useI18n } from '@/i18n'
 import { shouldOfferLocalReveal } from '@/lib/desktop-fs'
 import { statusBarGatewayHealth } from '@/lib/gateway-health-pill'
-import {
-  Activity,
-  AlertCircle,
-  Clock,
-  Command,
-  Globe,
-  Hash,
-  Layers3,
-  Loader2,
-  Terminal,
-  Zap
-} from '@/lib/icons'
+import { Activity, AlertCircle, Clock, Command, Globe, Hash, Layers3, Loader2, Terminal, Zap } from '@/lib/icons'
 import { modelOptionsQueryKey } from '@/lib/model-options'
 import { planGaugeFromPlanUsage } from '@/lib/plan-gauge'
 import { queryClient } from '@/lib/query-client'
@@ -56,6 +46,7 @@ import { $cloudOwnsUpdates } from '@/store/cloud-updates'
 import { $freeTierSignInOpen, $freeTierStatus, FREE_TIER_MODEL } from '@/store/free-tier'
 import { openFreeTierSignIn } from '@/store/free-tier-sign-in'
 import { $gateway } from '@/store/gateway'
+import { notifyError } from '@/store/notifications'
 import { $activeGatewayProfile } from '@/store/profile'
 import { $profileRailVisible } from '@/store/profile-rail-prefs'
 import {
@@ -474,12 +465,10 @@ export function useStatusbarItems({
       return JSON.stringify(modelOptionsQueryKey(profile, activeSessionId, owner))
     }
   )
-  const cachedModelOptions = useSyncExternalStore(
-    subscribeQueryCache,
-    () =>
-      focusedStoredSessionId && !activeSessionId
-        ? undefined
-        : queryClient.getQueryData<ModelOptionsResult>(JSON.parse(focusedCatalogKey) as unknown[])
+  const cachedModelOptions = useSyncExternalStore(subscribeQueryCache, () =>
+    focusedStoredSessionId && !activeSessionId
+      ? undefined
+      : queryClient.getQueryData<ModelOptionsResult>(JSON.parse(focusedCatalogKey) as unknown[])
   )
   const accountPlanGauge = useMemo(
     () => planGaugeFromPlanUsage(cachedModelOptions?.providers.find(provider => provider.slug === 'nous')?.plan_usage),
@@ -496,7 +485,7 @@ export function useStatusbarItems({
   const approvalModeItem = useApprovalModeStatusbarItem(useFocusedApprovalOwner(), gatewayState, activeSocket)
 
   const systemResourcesItem = useSystemResourcesStatusbarItem()
-  const promptCacheItem = usePromptCacheStatusbarItem(currentUsage.cache_warm_until)
+  const promptCacheItem = usePromptCacheStatusbarItem(currentUsage.cache_warm_until, currentUsage.cache_miss)
 
   const gatewayMenuContent = useMemo(
     () => (close: () => void) => (
@@ -831,12 +820,7 @@ export function useStatusbarItems({
       },
       {
         // Window plans only: today's allowance (else the one that binds) at a glance; opens Billing.
-        className:
-          planUsed >= 0.8
-            ? 'text-ds-danger'
-            : planUsed >= 0.5
-              ? 'text-ds-warning'
-              : undefined,
+        className: planUsed >= 0.8 ? 'text-ds-danger' : planUsed >= 0.5 ? 'text-ds-warning' : undefined,
         hidden: !planGauge,
         icon: <Activity className="size-3" />,
         id: 'plan-usage',
@@ -906,11 +890,28 @@ export function useStatusbarItems({
   )
 
   const statusbarItems = useMemo(
-    () => [...extraRightItems, ...coreRightStatusbarItems],
+    () => [...extraRightItems, { id: 'git-tree', render: () => <GitTreeButton /> }, ...coreRightStatusbarItems],
     [coreRightStatusbarItems, extraRightItems]
   )
 
   return { leftStatusbarItems, statusbarItems }
+}
+
+function GitTreeButton() {
+  const navigate = useNavigate()
+  const { t } = useI18n()
+  const label = t.statusStack.coding.scm
+
+  return (
+    <button
+      className="flex h-full items-center gap-1 rounded px-1.5 text-[0.6875rem] hover:bg-(--ui-bg-tertiary)"
+      onClick={() => void openSidebarGit(navigate).catch(error => notifyError(error, label))}
+      type="button"
+    >
+      <Codicon name="git-branch" size="0.75rem" />
+      {label}
+    </button>
+  )
 }
 
 function StatusbarGatewaySwitcher() {

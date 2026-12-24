@@ -5,6 +5,7 @@ import math
 import hashlib
 import os
 import shutil
+from .windows_tools import scanner_command
 import subprocess
 import stat
 import time
@@ -72,7 +73,7 @@ class DefinitionUpdater:
         databases = inventory.archives
         if not databases or any(item.size < 512 for item in databases):
             return False, "freshclam produced no valid CVD/CLD database"
-        sigtool = shutil.which("sigtool")
+        sigtool = scanner_command("sigtool")
         if sigtool:
             for database in databases:
                 try:
@@ -132,7 +133,7 @@ class DefinitionUpdater:
                     raise OSError("Definition archive changed while being copied")
 
     def update_clamav(self) -> dict[str, Any]:
-        freshclam = shutil.which("freshclam")
+        freshclam = scanner_command("freshclam")
         if not freshclam:
             self.store.upsert_feed("clamav", EngineState.SCANNER_UNAVAILABLE.value, "error", {"error": "freshclam unavailable"})
             return {"ok": False, "state": EngineState.SCANNER_UNAVAILABLE.value, "error": "freshclam unavailable"}
