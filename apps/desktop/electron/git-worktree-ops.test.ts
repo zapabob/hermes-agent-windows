@@ -166,8 +166,13 @@ test('linked CRUD: switch only the linked checkout and retain dirty content', as
     execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true }).trim()
   const main = (...args: string[]) => git(root, ...args)
   const file = path.join(root, 'tracked.txt')
-  const snapshot = () => [main('rev-parse', 'HEAD'), main('symbolic-ref', 'HEAD'), main('write-tree'),
-    main('status', '--porcelain'), fs.readFileSync(file, 'utf8')]
+  const snapshot = () => [
+    main('rev-parse', 'HEAD'),
+    main('symbolic-ref', 'HEAD'),
+    main('write-tree'),
+    main('status', '--porcelain'),
+    fs.readFileSync(file, 'utf8')
+  ]
   try {
     main('init', '-b', 'main')
     // The desktop creates linked roots inside the repo, not alongside it.
@@ -180,7 +185,13 @@ test('linked CRUD: switch only the linked checkout and retain dirty content', as
     const tree = await addWorktree(root, { name: 'linked', branch: 'topic', base: 'main' }, 'git')
     assert.equal(path.resolve(tree.path), path.join(root, '.worktrees', 'linked'))
     const rows = () => listWorktrees(root, 'git')
-    assert.deepEqual((await rows()).map(row => [row.branch, row.isMain]), [['main', true], ['topic', false]])
+    assert.deepEqual(
+      (await rows()).map(row => [row.branch, row.isMain]),
+      [
+        ['main', true],
+        ['topic', false]
+      ]
+    )
     assert.deepEqual(snapshot(), before)
     const linked = path.join(tree.path, 'tracked.txt')
     fs.writeFileSync(linked, 'topic\n')
@@ -226,7 +237,9 @@ for (const mode of ['clean', 'dirty', 'force'] as const) {
       const registered = () => git('worktree', 'list', '--porcelain').includes(`branch refs/heads/${branch}`)
       assert.ok(registered())
       const marker = path.join(tree, 'untracked.txt')
-      if (mode !== 'clean') fs.writeFileSync(marker, 'keep me')
+      if (mode !== 'clean') {
+        fs.writeFileSync(marker, 'keep me')
+      }
 
       if (mode === 'dirty') {
         await assert.rejects(() => removeWorktree(dir, tree, {}, 'git'), /force/i)

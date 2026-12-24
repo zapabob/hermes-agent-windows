@@ -163,6 +163,16 @@ export function runSecurityScan(request: {
   })
 }
 
+export function updateSecurityTools(): Promise<{ clamav: string; yara: string }> {
+  return hermesApi({
+    ...profileScoped(),
+    path: '/api/security/tools/update',
+    method: 'POST',
+    body: { confirmed: true },
+    timeoutMs: 600_000
+  })
+}
+
 export function updateSecurityDefinitions(): Promise<{ ok: boolean; error?: string; state: string; version?: string }> {
   return hermesApi({
     ...profileScoped(),

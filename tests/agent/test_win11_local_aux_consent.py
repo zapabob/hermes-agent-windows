@@ -66,7 +66,7 @@ def test_configured_text_fallback_kept(monkeypatch):
 def test_cloud_session_ignores_stale_local_main(monkeypatch):
     from hermes_cli import runtime_provider
 
-    monkeypatch.setattr(runtime_provider, "load_config", lambda: {})
+    monkeypatch.setattr(runtime_provider, "load_config", dict)
     backend = Mock(return_value=(Mock(), "cloud-vision"))
     monkeypatch.setattr(aux, "_resolve_strict_vision_backend", backend)
     route = aux.resolve_vision_provider_client("auto", main_runtime={"provider": "anthropic"})

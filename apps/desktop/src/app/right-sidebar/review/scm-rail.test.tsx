@@ -209,6 +209,17 @@ describe('ReviewScmRail', () => {
     await waitFor(() => expect(git.branchCreate).toHaveBeenCalledWith('/repo', 'feature/x', null))
   })
 
+  it('collapses nested branches without hiding a sibling namespace', () => {
+    $scmBranches.set([branch({ name: 'feature/ui/tree' }), branch({ name: 'fix/tree' })])
+    renderRail()
+    const nested = screen.getByText('feature/ui/tree').closest('details')!
+
+    expect(nested.open).toBe(true)
+    fireEvent.click(nested.querySelector('summary')!)
+    expect(nested.open).toBe(false)
+    expect(screen.getByText('fix/tree').closest('details')!.open).toBe(true)
+  })
+
   it('renames a branch from its row', async () => {
     $scmBranches.set([branch({ name: 'feature/scm' })])
     const git = stubGit()
