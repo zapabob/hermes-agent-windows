@@ -30,7 +30,8 @@ ClamAV の `clamscan`、`freshclam`、`sigtool` が利用できる環境が必�
 
 - Windows のデスクトップ用バックエンドと常駐監視プロセスは、起動時とその後15分ごとに更新の要否を確認します。常駐監視が動いていればデスクトップを閉じても確認が続きます。PC が停止中の分は次回起動後に確認します。
 - 通常は前回の更新成功から6時間後に更新します。失敗した場合は1時間以上空けて再試行します。二重実行を避けるため同じプロファイルの処理をロックします。新しい定義を検証できない場合は前回の ClamAV 定義を残します。
-- [FreshClam](https://docs.clamav.net/manual/Usage/SignatureManagement.html) で ClamAV の定義を取得します。YARA はこのソースツリーに同梱されたルールを同期します。第三者ルール、Hermes 本体、ローカルプラグイン、スキャナー本体の自動インストールは行いません。
+- [FreshClam](https://docs.clamav.net/manual/Usage/SignatureManagement.html) で ClamAV の定義を取得します。YARA はこのソースツリーに同梱されたルールを同期します。
+- Windows x64 で `security.malware.auto_update_tools` を `true` にすると、定義の自動更新が有効な間、起動時と以後1時間ごとにスキャナー本体も確認します。対象はこのリリースでハッシュを固定した ClamAV と YARA です。手動更新は画面右下の「セキュリティセンター」から実行できます。
 - 手動更新は画面の更新操作、または `& $hermes security update --json` で実行できます。更新後は ClamAV と YARA の両方の状態を確認してください。
 
 現在のプロファイルの `config.yaml` で変更できます。既存の `security` 節へ必要な項目だけを追加してください。

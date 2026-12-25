@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import time
+import subprocess
 from datetime import datetime, timedelta, timezone, UTC
 from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 from hermes_cli.security.store import SecurityStore
 from hermes_cli.security.updates import (
@@ -179,3 +182,41 @@ def test_background_check_is_profile_scoped_and_respects_opt_out(tmp_path, monke
         updater.return_value.update_clamav.return_value = {"ok": True}
         assert maintenance.check_definitions()["ok"]
         assert updater.call_args.args[0].root == store.root
+
+
+@pytest.mark.platforms("windows")
+def test_scanner_updates_share_cooldown_and_strip_credentials(tmp_path, monkeypatch):
+    from hermes_cli.security import windows_tools as tools
+
+    monkeypatch.setattr(tools, "get_default_hermes_root", lambda: tmp_path)
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "dummy")
+    monkeypatch.setenv("OPENAI_API_KEY", "dummy")
+    monkeypatch.setenv("CUSTOM_PRIVATE_VALUE", "dummy")
+    (tmp_path / "tools" / tools.CLAM_DIR).mkdir(parents=True)
+    result = subprocess.CompletedProcess([], 0, stdout=tools.CLAM_VERSION.encode())
+    with patch.object(tools.importlib.metadata, "version", side_effect=["0.0.1", tools.YARA_VERSION]), \
+            patch.object(tools.subprocess, "run", return_value=result) as run:
+        assert tools.update_tools(automatic=True)["ok"]
+        assert tools.update_tools(automatic=True) == {"skipped": "recent"}
+        assert run.call_count == len(tools.COMMANDS) + 1
+        for call in run.call_args_list:
+            env = call.kwargs["env"]
+            assert not {"TELEGRAM_BOT_TOKEN", "OPENAI_API_KEY", "CUSTOM_PRIVATE_VALUE"} & env.keys()
+            assert "PATH" in env
+
+
+@pytest.mark.platforms("windows")
+def test_scanner_failure_keeps_definition_updates_running(tmp_path, monkeypatch):
+    from hermes_cli.security import maintenance, windows_tools
+
+    config = _config()
+    monkeypatch.setattr(maintenance, "get_hermes_home", lambda: tmp_path)
+    monkeypatch.setattr(maintenance, "load_config", lambda: config)
+    with patch.object(windows_tools, "update_tools", side_effect=OSError("offline")) as install, \
+            patch.object(maintenance, "maybe_auto_update", return_value={"ok": True}) as definitions:
+        assert maintenance.check_definitions()["ok"]
+        install.assert_not_called()
+        config["security"]["malware"]["auto_update_tools"] = True
+        assert maintenance.check_definitions()["ok"]
+        install.assert_called_once_with(automatic=True)
+        assert definitions.call_count == 2

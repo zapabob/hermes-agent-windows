@@ -67,7 +67,7 @@ const CHAT_STATUS_IDS: readonly string[] = [
 
 /** The update pills close the bar, after plugin chips, as on the classic bar: a waiting update has
  *  to be in sight, not two clicks into the Settings menu. */
-const TRAILING_STATUS_IDS: readonly string[] = ['version-client', 'version-backend']
+const TRAILING_STATUS_IDS: readonly string[] = ['git-tree', 'security-center', 'version-client', 'version-backend']
 
 /** Items the redesign's own chrome already carries: the popover's header opens the Command Center,
  *  the tool rail the terminal, and the popover's first card is the gateway's health. */
