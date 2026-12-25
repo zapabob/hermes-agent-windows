@@ -8,11 +8,15 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
 
 from hermes_constants import get_default_hermes_root
+from terminal_backends.local import utility_subprocess_env
+
+from .watch_state import _file_lock
 
 CLAM_VERSION = '1.5.5'
 CLAM_DIR = f'clamav-{CLAM_VERSION}.win.x64'
@@ -54,16 +58,30 @@ def _install_clamav(tools: Path) -> None:
     for name in COMMANDS:
         exe = target / (name + '.exe')
         result = subprocess.run([str(exe), '--version'], timeout=30, capture_output=True,
-                                check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+                                env=utility_subprocess_env(), check=True, creationflags=subprocess.CREATE_NO_WINDOW)
         if CLAM_VERSION.encode() not in result.stdout:
             raise ValueError(f'Unexpected {name} version')
 
 
-def update_tools() -> dict[str, object]:
+def update_tools(*, automatic: bool = False) -> dict[str, object]:
     if sys.platform != 'win32' or platform.machine().lower() not in ('amd64', 'x86_64'):
         raise ValueError('Windows x64 required')
     tools = get_default_hermes_root() / 'tools'
     tools.mkdir(parents=True, exist_ok=True)
+    # Desktop, the detached watcher and manual updates share one installation.
+    with _file_lock(tools, 'scanner-update.lock', blocking=False) as acquired:
+        if not acquired:
+            if automatic:
+                return {'skipped': 'locked'}
+            raise ValueError('Scanner update already running')
+        stamp = tools / f'.scanner-check-{CLAM_VERSION}-{YARA_VERSION}'
+        if automatic and stamp.exists() and 0 <= time.time() - stamp.stat().st_mtime < 3600:
+            return {'skipped': 'recent'}
+        stamp.touch()
+        return _install_tools(tools)
+
+
+def _install_tools(tools: Path) -> dict[str, object]:
     _install_clamav(tools)
     try:
         installed = importlib.metadata.version('yara-python')
@@ -93,5 +111,5 @@ def update_tools() -> dict[str, object]:
         subprocess.run([str(uv), '--no-config', 'pip', 'install', '--python', sys.executable,
                         '--no-deps', '--require-hashes', '-r', '-'],
                        input=requirement.encode(), capture_output=True, timeout=420, check=True,
-                       creationflags=subprocess.CREATE_NO_WINDOW)
+                       env=utility_subprocess_env(), creationflags=subprocess.CREATE_NO_WINDOW)
     return {'ok': True, 'clamav': CLAM_VERSION, 'yara': importlib.metadata.version('yara-python')}

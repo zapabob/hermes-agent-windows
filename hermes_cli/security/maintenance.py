@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 import threading
 
 from hermes_cli.config import load_config
@@ -24,6 +25,14 @@ def check_definitions() -> dict:
         return {"skipped": "disabled"}
     if not (root / "security.db").is_file() and settings.get("auto_update_enabled") is not True:
         return {"skipped": "not-configured"}
+    if sys.platform == "win32" and settings.get("auto_update_tools") is True:
+        from .windows_tools import update_tools
+
+        try:
+            update_tools(automatic=True)
+        except Exception:
+            # Existing scanners can still use fresh definitions after an installer failure.
+            logger.exception("Security scanner update failed")
     return maybe_auto_update(SecurityStore(root), config)
 
 

@@ -43,6 +43,18 @@ const PLUGINS = new Set(['some-plugin:item'])
 const ids = (items: readonly StatusbarItem[]) => items.map(entry => entry.id)
 
 describe('the redesign’s split of the statusbar', () => {
+  it('keeps Git and Security Center on the expanded bar and in System when collapsed', () => {
+    const actions = [item('git-tree'), item('security-center')]
+
+    expect(ids(statusBarItems([...BAR, ...actions], PLUGINS)).slice(-3)).toEqual([
+      'git-tree',
+      'security-center',
+      'version-client'
+    ])
+    expect(systemStatusItems(actions, PLUGINS, true)).toEqual([])
+    expect(systemStatusItems(actions, PLUGINS, false)).toEqual(actions)
+  })
+
   it('puts the chat’s readouts on the bar, workspace first, then plugins’, update pill last, without waiting or hidden ones', () => {
     expect(ids(statusBarItems(BAR, PLUGINS))).toEqual([
       'workspace-cwd',

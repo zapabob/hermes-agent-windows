@@ -84,7 +84,7 @@ import {
 } from '@/store/updates'
 import type { FreeTierStatus, StatusResponse, UsageStats } from '@/types/hermes'
 
-import { CRON_ROUTE, SETTINGS_ROUTE, WEBHOOKS_ROUTE } from '../../routes'
+import { CRON_ROUTE, SECURITY_ROUTE, SETTINGS_ROUTE, WEBHOOKS_ROUTE } from '../../routes'
 import { STATUSBAR_WAITING, type StatusbarItem } from '../statusbar-controls'
 
 const EMPTY_USAGE: UsageStats = { calls: 0, input: 0, output: 0, total: 0 }
@@ -852,6 +852,14 @@ export function useStatusbarItems({
         toggleLabel: copy.toggleTerminal,
         variant: 'action'
       },
+      { id: 'git-tree', render: () => <GitTreeButton /> },
+      {
+        icon: <Codicon name="shield" size="0.75rem" />,
+        id: 'security-center',
+        label: t.security.title,
+        to: SECURITY_ROUTE,
+        variant: 'action'
+      },
       clientVersionItem,
       ...(backendVersionItem ? [backendVersionItem] : [])
     ],
@@ -878,6 +886,7 @@ export function useStatusbarItems({
       promptCacheItem,
       systemResourcesItem,
       t.modelPicker,
+      t.security.title,
       terminalShowing,
       tokensPerSecond,
       turnStartedAt
@@ -890,7 +899,7 @@ export function useStatusbarItems({
   )
 
   const statusbarItems = useMemo(
-    () => [...extraRightItems, { id: 'git-tree', render: () => <GitTreeButton /> }, ...coreRightStatusbarItems],
+    () => [...extraRightItems, ...coreRightStatusbarItems],
     [coreRightStatusbarItems, extraRightItems]
   )
 
